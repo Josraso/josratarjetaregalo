@@ -1,0 +1,13 @@
+Hello {buyer_name},
+
+{intro}
+
+{message_txt}
+
+Code: {code}
+Amount: {amount} · valid until {expire}
+
+The gift card is attached as a PDF. It is used by entering the code in the cart, and any amount left over stays available for another purchase. You can also find it in My account > My gift cards.
+Check the balance: {balance_url}
+
+{shop_name} - {shop_url}

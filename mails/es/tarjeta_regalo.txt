@@ -1,0 +1,15 @@
+¡Hola {recipient_name}!
+
+{sender_name} te ha regalado una tarjeta regalo de {amount} para gastar en {shop_name}.
+
+{message_txt}
+
+Tu código: {code}
+Importe: {amount} · válida hasta el {expire}
+
+Para usarla, elige lo que quieras en la tienda y escribe el código en el carrito, en el apartado de códigos de descuento. Si no la gastas entera, el resto queda para otra compra.
+
+Tienda: {shop_link}
+Consultar el saldo: {balance_url}
+
+{shop_name} - {shop_url}

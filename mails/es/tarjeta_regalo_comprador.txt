@@ -1,0 +1,13 @@
+Hola {buyer_name}:
+
+{intro}
+
+{message_txt}
+
+Código: {code}
+Importe: {amount} · válida hasta el {expire}
+
+La tarjeta va adjunta en PDF. Se usa escribiendo el código en el carrito y, si no se gasta entera, el resto queda para otra compra. También la tienes en Mi cuenta > Mis tarjetas regalo.
+Consultar el saldo: {balance_url}
+
+{shop_name} - {shop_url}

@@ -1,0 +1,15 @@
+Hi {recipient_name}!
+
+{sender_name} has sent you a gift card worth {amount} to spend at {shop_name}.
+
+{message_txt}
+
+Your code: {code}
+Amount: {amount} · valid until {expire}
+
+To use it, choose what you like in the shop and enter the code in the cart, in the discount code box. Any amount left over stays available for another purchase.
+
+Shop: {shop_link}
+Check the balance: {balance_url}
+
+{shop_name} - {shop_url}

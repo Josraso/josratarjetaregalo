@@ -1,0 +1,19 @@
+# Cambios
+
+## 1.0.0 — 2026-12-08
+
+Primera versión.
+
+- Tarjetas regalo de importes fijos (por defecto 50, 100 y 150 €), un producto virtual por importe, y opción de importe libre con mínimo y máximo. También se pueden marcar como tarjeta regalo productos propios (por ejemplo, uno con combinaciones).
+- IVA de las tarjetas a elegir en los ajustes; el precio final siempre es el importe.
+- En la ficha, el cliente elige si se envía por email a otra persona (con fecha de envío opcional) o si le llega a él para entregarla en mano, escribe un mensaje y elige el diseño. Cada tarjeta va en su línea del carrito con sus datos a la vista en el pedido.
+- Al pagarse el pedido se crea un vale de PrestaShop por tarjeta (código XXXX-XXXX-XXXX, uso parcial, caducidad configurable, 12 meses por defecto) y se envían los emails con el PDF imprimible: al destinatario y la copia al comprador.
+- Saldo parcial: el resto que crea PrestaShop queda enlazado a la misma tarjeta, con su historial de usos.
+- Pedido anulado o devuelto: se desactiva lo que quede de sus tarjetas, con aviso si ya se había gastado algo.
+- Se puede juntar o no con otros cupones (ajuste). Una tarjeta regalo no se puede pagar con otra.
+- Cinco diseños de serie (clásico, cumpleaños, Navidad, elegante y gracias) y subida de diseños propios.
+- Envío programado con tarea de Plesk y, de respaldo, al visitar la tienda.
+- Mi cuenta > Mis tarjetas regalo (saldo, PDF y reenvío) y página pública para consultar el saldo con el código.
+- Panel: listado con buscador y totales, ficha de cada tarjeta (reenviar, cambiar destinatario o caducidad, desactivar, PDF), alta manual de tarjetas y ayuda.
+- Bloque de tarjetas regalo en la ficha del pedido del back-office.
+- Actualizaciones y licencia desde el servidor de actualizaciones de josra.

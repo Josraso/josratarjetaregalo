@@ -1,0 +1,18 @@
+/* Tarjetas regalo: personalización en la ficha */
+.josratr-box { margin: 1rem 0; padding: 1rem; }
+.josratr-box .josratr-title { margin-bottom: .75rem; }
+.josratr-box .josratr-radio { display: flex; align-items: flex-start; gap: .5rem; font-weight: normal; margin-bottom: .35rem; cursor: pointer; }
+.josratr-box .josratr-radio input { margin-top: .25rem; }
+.josratr-box .josratr-amount { max-width: 200px; }
+.josratr-designs { display: flex; flex-wrap: wrap; gap: .5rem; }
+.josratr-design { position: relative; width: calc(33.333% - .34rem); min-width: 90px; margin: 0; cursor: pointer; border: 2px solid transparent; border-radius: 4px; overflow: hidden; text-align: center; font-size: .8rem; font-weight: normal; }
+.josratr-design input { position: absolute; opacity: 0; pointer-events: none; }
+.josratr-design img { display: block; width: 100%; height: auto; aspect-ratio: 2 / 1; object-fit: cover; }
+.josratr-design span { display: block; padding: .15rem 0; }
+.josratr-design.is-selected { border-color: currentColor; }
+.josratr-design input:focus-visible + img { outline: 2px solid #2fb5d2; outline-offset: -2px; }
+.josratr-error { margin-top: .75rem; }
+.josratr-mobile p { margin-bottom: .25rem; }
+@media (max-width: 575px) {
+  .josratr-design { width: calc(50% - .25rem); }
+}
