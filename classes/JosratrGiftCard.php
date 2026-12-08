@@ -739,6 +739,16 @@ class JosratrGiftCard
     /**
      * PDF de la tarjeta (A5 apaisado) con el TCPDF que trae PrestaShop. Devuelve el contenido o ''.
      */
+    /** Color #rrggbb a RGB (el de la ficha), con el de por defecto si no es válido */
+    protected static function hexToRgb($hex)
+    {
+        if (!preg_match('/^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$/', $hex, $m)) {
+            return array(142, 27, 34);
+        }
+
+        return array(hexdec($m[1]), hexdec($m[2]), hexdec($m[3]));
+    }
+
     public static function pdf(array $card)
     {
         if (!class_exists('TCPDF')) {
@@ -749,69 +759,136 @@ class JosratrGiftCard
             $balance = self::balance($card);
             $shopName = Configuration::get('PS_SHOP_NAME', null, null, (int) $card['id_shop']);
 
-            $pdf = new TCPDF('L', 'mm', 'A5', true, 'UTF-8', false);
+            // A4 vertical con la tarjeta a tamaño real (85,6 x 54 mm, como una de crédito):
+            // la cara con el diseño, el importe y el código, y al lado el reverso con el mensaje,
+            // las dos con marcas para recortar
+            $pdf = new TCPDF('P', 'mm', 'A4', true, 'UTF-8', false);
             $pdf->SetCreator($shopName);
             $pdf->SetAuthor($shopName);
-            $pdf->SetTitle(self::l('Tarjeta regalo'));
+            $pdf->SetTitle(self::l('Tarjeta regalo') . ' ' . $balance['code']);
             $pdf->setPrintHeader(false);
             $pdf->setPrintFooter(false);
             $pdf->SetMargins(0, 0, 0);
             $pdf->SetAutoPageBreak(false, 0);
             $pdf->AddPage();
 
-            $w = $pdf->getPageWidth();
-            $h = $pdf->getPageHeight();
-            $image = $module->getDesignPath($card['design']);
-            $bannerH = 70;
-            if ($image && is_file($image)) {
-                // Imagen a todo lo ancho, recortada por arriba y por abajo para no deformarla
-                $pdf->StartTransform();
-                $pdf->Rect(0, 0, $w, $bannerH, 'CNZ');
-                $pdf->Image($image, 0, ($bannerH - $w / 2) / 2, $w, $w / 2);
-                $pdf->StopTransform();
-            }
-
             $font = 'dejavusans';
+            $pageW = $pdf->getPageWidth();
+            $cw = 85.6;
+            $ch = 54;
+            $r = 3.2;
+            $gap = 10;
+            $x1 = ($pageW - 2 * $cw - $gap) / 2;
+            $x2 = $x1 + $cw + $gap;
+            $y = 40;
+            $accent = self::hexToRgb((string) Configuration::get('JOSRATR_ACCENT'));
+            $amount = self::price((float) $card['amount'], (int) $card['id_currency']);
+
+            // Encabezado
             $pdf->SetTextColor(40, 40, 40);
-            $pdf->SetFont($font, 'B', 26);
-            $pdf->SetXY(12, $bannerH + 6);
-            $pdf->Cell($w / 2 - 12, 12, self::price((float) $card['amount'], (int) $card['id_currency']), 0, 0, 'L');
+            $pdf->SetFont($font, 'B', 16);
+            $pdf->SetXY($x1, 16);
+            $pdf->Cell(2 * $cw + $gap, 8, self::l('Tu tarjeta regalo') . ' · ' . $shopName, 0, 2, 'L');
+            $pdf->SetFont($font, '', 9);
+            $pdf->SetTextColor(110, 110, 110);
+            $pdf->Cell(2 * $cw + $gap, 5, self::l('Imprímela a tamaño real (100 %), recorta las dos caras y pégalas o dóblala por la mitad.'), 0, 0, 'L');
 
-            $pdf->SetFont($font, '', 10);
-            $pdf->SetXY($w / 2, $bannerH + 6);
-            $pdf->Cell($w / 2 - 12, 6, Tools::strtoupper(self::l('Código')), 0, 2, 'R');
-            $pdf->SetFont($font, 'B', 18);
-            $pdf->Cell($w / 2 - 12, 9, $balance['code'], 0, 0, 'R');
+            // Cara: diseño arriba, franja con el código abajo
+            $imgH = $cw / 2;
+            $pdf->StartTransform();
+            $pdf->RoundedRect($x1, $y, $cw, $ch, $r, '1111', 'CNZ');
+            $pdf->SetFillColor($accent[0], $accent[1], $accent[2]);
+            $pdf->Rect($x1, $y, $cw, $ch, 'F');
+            $image = $module->getDesignPath($card['design']);
+            if ($image && is_file($image)) {
+                $pdf->Image($image, $x1, $y, $cw, $imgH, '', '', '', true, 300);
+            }
+            $pdf->StopTransform();
 
-            $y = $bannerH + 22;
-            $pdf->SetFont($font, '', 11);
-            $lines = array();
-            if ($card['recipient_name'] !== '') {
-                $lines[] = self::l('Para:') . ' ' . $card['recipient_name'];
-            }
-            if ($card['sender_name'] !== '') {
-                $lines[] = self::l('De:') . ' ' . $card['sender_name'];
-            }
-            foreach ($lines as $line) {
-                $pdf->SetXY(12, $y);
-                $pdf->Cell($w - 24, 6, $line, 0, 0, 'L');
-                $y += 6;
+            // Importe sobre el diseño
+            $pdf->SetFont($font, 'B', 11);
+            $pillW = $pdf->GetStringWidth($amount) + 5;
+            $pdf->SetFillColor(255, 255, 255);
+            $pdf->RoundedRect($x1 + $cw - $pillW - 3, $y + $imgH - 9, $pillW, 6.5, 1.5, '1111', 'F');
+            $pdf->SetTextColor(30, 30, 30);
+            $pdf->SetXY($x1 + $cw - $pillW - 3, $y + $imgH - 9);
+            $pdf->Cell($pillW, 6.5, $amount, 0, 0, 'C');
+
+            // Código en la franja
+            $pdf->SetTextColor(255, 255, 255);
+            $pdf->SetFont($font, '', 5.5);
+            $pdf->SetXY($x1 + 4, $y + $imgH + 1.6);
+            $pdf->Cell($cw - 8, 3, Tools::strtoupper(self::l('Código')), 0, 2, 'L');
+            $pdf->SetFont('dejavusansmono', 'B', 12);
+            $pdf->SetX($x1 + 4);
+            $pdf->Cell($cw - 8, 5.5, $balance['code'], 0, 0, 'L');
+            $pdf->SetFont($font, '', 5.5);
+            $pdf->SetXY($x1 + 4, $y + $imgH + 1.6);
+            $pdf->Cell($cw - 8, 3, self::l('Válida hasta') . ' ' . self::formatDate($card['date_expire']), 0, 0, 'R');
+
+            // Reverso
+            $pdf->SetDrawColor(200, 200, 200);
+            $pdf->SetLineWidth(0.2);
+            $pdf->RoundedRect($x2, $y, $cw, $ch, $r, '1111', 'D');
+            $pdf->SetFillColor($accent[0], $accent[1], $accent[2]);
+            $pdf->Rect($x2 + 5, $y + 5, 10, 0.8, 'F');
+            $pdf->SetTextColor(40, 40, 40);
+            $by = $y + 8;
+            $pdf->SetFont($font, '', 8);
+            foreach (array(
+                array(self::l('Para:'), (string) $card['recipient_name']),
+                array(self::l('De:'), (string) $card['sender_name']),
+            ) as $row) {
+                if ($row[1] === '') {
+                    continue;
+                }
+                $pdf->SetXY($x2 + 5, $by);
+                $pdf->SetFont($font, '', 7);
+                $pdf->SetTextColor(120, 120, 120);
+                $pdf->Cell(9, 4.5, $row[0], 0, 0, 'L');
+                $pdf->SetFont($font, 'B', 8.5);
+                $pdf->SetTextColor(40, 40, 40);
+                $pdf->Cell($cw - 19, 4.5, $row[1], 0, 0, 'L', false, '', 1);
+                $by += 5;
             }
             if ((string) $card['message'] !== '') {
-                $pdf->SetFont($font, '', 11);
-                $pdf->SetXY(12, $y + 1);
-                $pdf->MultiCell($w - 24, 5, (string) $card['message'], 0, 'L', false, 1, 12, $y + 1, true, 0, false, true, $h - $y - 22, 'T', true);
+                $pdf->SetFont($font, 'I', 8);
+                $pdf->MultiCell($cw - 10, 3.6, (string) $card['message'], 0, 'L', false, 1, $x2 + 5, $by + 1, true, 0, false, true, $y + $ch - 12 - ($by + 1), 'T', true);
+            }
+            $pdf->SetFont($font, '', 5.5);
+            $pdf->SetTextColor(120, 120, 120);
+            $pdf->MultiCell($cw - 10, 2.6, sprintf(
+                self::l('Úsala en %s escribiendo el código en el carrito. Si no la gastas entera, el resto queda para otra compra.'),
+                Tools::getShopDomainSsl(false)
+            ), 0, 'L', false, 1, $x2 + 5, $y + $ch - 9.5, true, 0, false, true, 7, 'T', true);
+
+            // Marcas de corte
+            $pdf->SetDrawColor(170, 170, 170);
+            $pdf->SetLineWidth(0.15);
+            foreach (array($x1, $x2) as $cx) {
+                foreach (array(array($cx, $y), array($cx + $cw, $y), array($cx, $y + $ch), array($cx + $cw, $y + $ch)) as $c) {
+                    $dx = $c[0] == $cx ? -1 : 1;
+                    $dy = $c[1] == $y ? -1 : 1;
+                    $pdf->Line($c[0] + $dx * 1.5, $c[1], $c[0] + $dx * 5, $c[1]);
+                    $pdf->Line($c[0], $c[1] + $dy * 1.5, $c[0], $c[1] + $dy * 5);
+                }
             }
 
-            $pdf->SetFont($font, '', 8);
-            $pdf->SetTextColor(110, 110, 110);
-            $foot = sprintf(
-                self::l('Válida hasta el %s en %s. Úsala escribiendo el código en el carrito; si no la gastas entera, el resto queda para otra compra.'),
-                self::formatDate($card['date_expire']),
-                Tools::getShopDomainSsl(false)
-            );
-            $pdf->SetXY(12, $h - 14);
-            $pdf->MultiCell($w - 24, 4, $foot, 0, 'C');
+            // Resumen debajo, por si se reenvía el PDF sin imprimir
+            $sy = $y + $ch + 16;
+            $pdf->SetTextColor(40, 40, 40);
+            $pdf->SetFont($font, 'B', 11);
+            $pdf->SetXY($x1, $sy);
+            $pdf->Cell(2 * $cw + $gap, 6, self::l('Cómo se usa'), 0, 2, 'L');
+            $pdf->SetFont($font, '', 9.5);
+            $pdf->SetTextColor(70, 70, 70);
+            $pdf->MultiCell(2 * $cw + $gap, 5, sprintf(
+                self::l('Entra en %s, elige lo que quieras y, en el carrito, escribe el código %s en el apartado de códigos de descuento. La tarjeta vale %s y se puede usar hasta el %s. Si no la gastas entera, el resto queda para otra compra; el saldo se puede consultar en la tienda.'),
+                Tools::getShopDomainSsl(false),
+                $balance['code'],
+                $amount,
+                self::formatDate($card['date_expire'])
+            ), 0, 'L', false, 1, $x1, $sy + 7);
 
             return $pdf->Output('', 'S');
         } catch (Exception $e) {

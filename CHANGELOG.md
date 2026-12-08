@@ -1,5 +1,10 @@
 # Cambios
 
+## 1.2.2 — 2026-12-08
+
+- PDF de la tarjeta nuevo: folio A4 en vertical con la tarjeta a tamaño real (85,6 × 54 mm, como una de crédito) y marcas para recortar. En la cara van el diseño, el importe, el código y la fecha de caducidad; en el reverso, para quién es, de parte de quién y el mensaje. Debajo se explica cómo usarla.
+- La franja del código usa el color de la ficha elegido en los ajustes.
+
 ## 1.2.1 — 2026-12-08
 
 - Probado en un PrestaShop 8.2 limpio: ficha, carrito (importe fijo y libre), descuento de grupo, pedido pagado, tarjeta, vale, emails y PDF.
