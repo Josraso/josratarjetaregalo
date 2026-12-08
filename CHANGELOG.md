@@ -1,5 +1,11 @@
 # Cambios
 
+## 1.1.0 — 2026-12-08
+
+- Nuevo ajuste «Aplicar descuentos a las tarjetas», desactivado por defecto: una tarjeta de 50 € cuesta 50 € a todos los clientes, también a los grupos con descuento (profesionales…), sin reglas de catálogo ni precios específicos. Los cupones del carrito no dependen de esto.
+- Ficha más compacta: los dos modos de envío como botones, los datos en dos columnas, mensaje más corto y diseños en miniatura.
+- El bloque de personalización se coloca justo encima del botón «Añadir al carrito», con una indicación de que hay que pulsarlo al terminar.
+
 ## 1.0.1 — 2026-12-08
 
 - Arreglado: la instalación fallaba con "La propiedad Product->link_rewrite no es válida" en PrestaShop 8 y 9 al crear los productos de tarjeta regalo. Ahora las URLs de los productos son tarjeta-regalo-50, tarjeta-regalo-100… y el nombre lleva el importe con un espacio normal.

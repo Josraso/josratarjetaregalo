@@ -138,6 +138,7 @@ class JosratrAdmin
         Configuration::updateValue('JOSRATR_ID_TAX_RULES_GROUP', $idTax);
         Configuration::updateValue('JOSRATR_EXPIRY_MONTHS', $months);
         Configuration::updateValue('JOSRATR_CUMULABLE', (int) Tools::getValue('JOSRATR_CUMULABLE'));
+        Configuration::updateValue('JOSRATR_ALLOW_DISCOUNTS', (int) Tools::getValue('JOSRATR_ALLOW_DISCOUNTS'));
         Configuration::updateValue('JOSRATR_MSG_MAXLEN', $maxlen);
         Configuration::updateValue('JOSRATR_ALLOW_SCHEDULE', (int) Tools::getValue('JOSRATR_ALLOW_SCHEDULE'));
         Configuration::updateValue('JOSRATR_EXTRA_PRODUCTS', implode(',', array_unique($extra)));
@@ -641,6 +642,11 @@ class JosratrAdmin
                         'desc' => $this->l('IDs separados por comas. Por si prefieres montar tú un producto con combinaciones (una por importe): el importe de la tarjeta será lo que se pague por cada unidad.'),
                     ),
                     array(
+                        'type' => 'switch', 'name' => 'JOSRATR_ALLOW_DISCOUNTS', 'label' => $this->l('Aplicar descuentos a las tarjetas'), 'is_bool' => true,
+                        'desc' => $this->l('Descuentos de grupo (profesionales…), reglas de catálogo y precios específicos. Si está en No, una tarjeta de 50 € cuesta 50 € a todos los clientes. Los cupones del carrito no dependen de esto.'),
+                        'values' => $this->switchValues('discounts'),
+                    ),
+                    array(
                         'type' => 'select', 'name' => 'JOSRATR_ID_TAX_RULES_GROUP', 'label' => $this->l('IVA de las tarjetas'),
                         'desc' => $this->l('Se aplica a los productos de tarjeta regalo. El precio final sigue siendo el importe: lo que cambia es cuánto es base y cuánto IVA. Consulta con tu asesor qué IVA corresponde.'),
                         'options' => array('query' => $taxes, 'id' => 'id', 'name' => 'name'),
@@ -698,7 +704,7 @@ class JosratrAdmin
 
         $helper = $this->helperForm('submitJosratrSettings', 'settings');
         $values = array();
-        foreach (array('JOSRATR_AMOUNTS', 'JOSRATR_FREE_ENABLED', 'JOSRATR_FREE_MIN', 'JOSRATR_FREE_MAX', 'JOSRATR_EXTRA_PRODUCTS', 'JOSRATR_ID_TAX_RULES_GROUP', 'JOSRATR_EXPIRY_MONTHS', 'JOSRATR_CUMULABLE', 'JOSRATR_MSG_MAXLEN', 'JOSRATR_ALLOW_SCHEDULE') as $key) {
+        foreach (array('JOSRATR_AMOUNTS', 'JOSRATR_FREE_ENABLED', 'JOSRATR_FREE_MIN', 'JOSRATR_FREE_MAX', 'JOSRATR_EXTRA_PRODUCTS', 'JOSRATR_ID_TAX_RULES_GROUP', 'JOSRATR_EXPIRY_MONTHS', 'JOSRATR_CUMULABLE', 'JOSRATR_ALLOW_DISCOUNTS', 'JOSRATR_MSG_MAXLEN', 'JOSRATR_ALLOW_SCHEDULE') as $key) {
             $values[$key] = Tools::getValue($key, Configuration::get($key));
         }
         $paid = $this->module->getStateList('JOSRATR_PAID_STATES');

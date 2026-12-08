@@ -1,18 +1,35 @@
-/* Tarjetas regalo: personalización en la ficha */
-.josratr-box { margin: 1rem 0; padding: 1rem; }
-.josratr-box .josratr-title { margin-bottom: .75rem; }
-.josratr-box .josratr-radio { display: flex; align-items: flex-start; gap: .5rem; font-weight: normal; margin-bottom: .35rem; cursor: pointer; }
-.josratr-box .josratr-radio input { margin-top: .25rem; }
-.josratr-box .josratr-amount { max-width: 200px; }
-.josratr-designs { display: flex; flex-wrap: wrap; gap: .5rem; }
-.josratr-design { position: relative; width: calc(33.333% - .34rem); min-width: 90px; margin: 0; cursor: pointer; border: 2px solid transparent; border-radius: 4px; overflow: hidden; text-align: center; font-size: .8rem; font-weight: normal; }
+/* Tarjetas regalo: personalización en la ficha, compacta */
+.josratr-box { margin: .75rem 0 1rem; padding: .85rem 1rem; border: 1px solid rgba(0,0,0,.12); border-radius: 6px; background: #fff; font-size: .95rem; }
+.josratr-box .josratr-title { margin: 0 0 .6rem; font-weight: 700; font-size: 1rem; }
+.josratr-box label { margin-bottom: .2rem; font-size: .85rem; font-weight: 600; }
+.josratr-box label small { font-weight: normal; opacity: .75; }
+.josratr-box .form-control { padding: .35rem .6rem; min-height: 0; height: auto; font-size: .95rem; }
+.josratr-box textarea.form-control { resize: vertical; }
+.josratr-field { margin-bottom: .55rem; }
+
+.josratr-modes { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-bottom: .6rem; }
+.josratr-mode { position: relative; display: block; margin: 0; padding: .45rem .6rem; border: 1px solid rgba(0,0,0,.18); border-radius: 5px; cursor: pointer; line-height: 1.2; font-weight: normal !important; }
+.josratr-mode input { position: absolute; opacity: 0; pointer-events: none; }
+.josratr-mode strong { display: block; font-size: .88rem; }
+.josratr-mode small { display: block; font-size: .78rem; opacity: .75; }
+.josratr-mode.is-selected { border-color: currentColor; box-shadow: inset 0 0 0 1px currentColor; }
+
+.josratr-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: .6rem; }
+.josratr-box.is-buyer .josratr-only-recipient { display: none; }
+
+.josratr-amount-input { display: flex; align-items: center; gap: .4rem; max-width: 180px; }
+.josratr-help { display: block; font-size: .78rem; opacity: .75; }
+
+.josratr-designs { display: flex; flex-wrap: wrap; gap: .4rem; }
+.josratr-design { position: relative; width: 84px; margin: 0; cursor: pointer; border: 2px solid transparent; border-radius: 4px; overflow: hidden; }
 .josratr-design input { position: absolute; opacity: 0; pointer-events: none; }
-.josratr-design img { display: block; width: 100%; height: auto; aspect-ratio: 2 / 1; object-fit: cover; }
-.josratr-design span { display: block; padding: .15rem 0; }
+.josratr-design img { display: block; width: 100%; height: 42px; object-fit: cover; }
 .josratr-design.is-selected { border-color: currentColor; }
-.josratr-design input:focus-visible + img { outline: 2px solid #2fb5d2; outline-offset: -2px; }
-.josratr-error { margin-top: .75rem; }
-.josratr-mobile p { margin-bottom: .25rem; }
+.josratr-design input:focus-visible + img, .josratr-mode input:focus-visible + strong { outline: 2px solid #2fb5d2; outline-offset: 2px; }
+
+.josratr-error { margin: .5rem 0 0; padding: .5rem .75rem; }
+.josratr-next { margin: .5rem 0 0; font-size: .8rem; opacity: .8; }
+
 @media (max-width: 575px) {
-  .josratr-design { width: calc(50% - .25rem); }
+  .josratr-modes, .josratr-grid { grid-template-columns: 1fr; }
 }

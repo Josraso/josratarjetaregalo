@@ -38,13 +38,14 @@ class Josratarjetaregalo extends Module
         'JOSRATR_EXTRA_PRODUCTS' => '',
         'JOSRATR_DESIGNS_OFF' => '[]',
         'JOSRATR_DEFAULT_DESIGN' => 'generico',
+        'JOSRATR_ALLOW_DISCOUNTS' => 0,
     );
 
     public function __construct()
     {
         $this->name = 'josratarjetaregalo';
         $this->tab = 'pricing_promotion';
-        $this->version = '1.0.1';
+        $this->version = '1.1.0';
         $this->author = 'josra';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -82,6 +83,9 @@ class Josratarjetaregalo extends Module
         if (version_compare(_PS_VERSION_, '9.0.0', '>=')) {
             $hooks[] = 'actionValidateCartRule';
         }
+        if (version_compare(_PS_VERSION_, '8.0.0', '>=')) {
+            $hooks[] = 'actionProductPriceCalculation';
+        }
         $hooks[] = version_compare(_PS_VERSION_, '1.7.7.0', '>=') ? 'displayAdminOrderSide' : 'displayAdminOrder';
 
         return array_merge($hooks, $this->getUpdater()->getHooks());
@@ -115,7 +119,8 @@ class Josratarjetaregalo extends Module
         foreach (array_keys($this->defaults) as $key) {
             Configuration::deleteByName($key);
         }
-        foreach (array('JOSRATR_PRODUCTS', 'JOSRATR_FREE_PRODUCT', 'JOSRATR_ID_CATEGORY', 'JOSRATR_PAID_STATES', 'JOSRATR_CANCEL_STATES', 'JOSRATR_CRON_TOKEN', 'JOSRATR_QUEUE_TS') as $key) {
+        $this->removeDiscountBlockers();
+        foreach (array('JOSRATR_SP_IDS', 'JOSRATR_PRODUCTS', 'JOSRATR_FREE_PRODUCT', 'JOSRATR_ID_CATEGORY', 'JOSRATR_PAID_STATES', 'JOSRATR_CANCEL_STATES', 'JOSRATR_CRON_TOKEN', 'JOSRATR_QUEUE_TS') as $key) {
             Configuration::deleteByName($key);
         }
         Configuration::deleteByName('JOSRATARJETAREGALO_UPD_TS');
@@ -467,7 +472,139 @@ class Josratarjetaregalo extends Module
             }
         }
 
+        $this->applyDiscountPolicy();
+
         return true;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Descuentos de grupo y precios específicos en las tarjetas           */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * Por defecto una tarjeta de 50 € cuesta 50 € a todo el mundo, también a los grupos con
+     * descuento (profesionales…). Para eso, en cada producto de tarjeta:
+     * - descuento de grupo 0 en la caché de PrestaShop (manda sobre el descuento general del grupo);
+     * - un precio específico propio sin rebaja, que PrestaShop elige antes que los de las reglas
+     *   de catálogo;
+     * - en PrestaShop 8 y 9, además, el hook actionProductPriceCalculation deja el precio sin rebajas.
+     * Si en los ajustes se permiten descuentos, se quita todo eso.
+     */
+    public function applyDiscountPolicy()
+    {
+        if (Configuration::get('JOSRATR_ALLOW_DISCOUNTS')) {
+            $this->removeDiscountBlockers();
+
+            return;
+        }
+        $ids = $this->getGiftProductIds();
+        if (!$ids) {
+            return;
+        }
+        $groups = array();
+        foreach (Group::getGroups((int) Configuration::get('PS_LANG_DEFAULT')) as $group) {
+            $groups[] = (int) $group['id_group'];
+        }
+        foreach ($ids as $idProduct) {
+            foreach ($groups as $idGroup) {
+                Db::getInstance()->execute(
+                    'INSERT INTO `' . _DB_PREFIX_ . 'product_group_reduction_cache` (`id_product`, `id_group`, `reduction`)
+                    VALUES (' . (int) $idProduct . ', ' . (int) $idGroup . ', 0)
+                    ON DUPLICATE KEY UPDATE `reduction` = 0'
+                );
+            }
+        }
+
+        $map = json_decode((string) Configuration::get('JOSRATR_SP_IDS'), true);
+        $map = is_array($map) ? $map : array();
+        foreach ($ids as $idProduct) {
+            if (isset($map[$idProduct]) && Validate::isLoadedObject(new SpecificPrice((int) $map[$idProduct]))) {
+                continue;
+            }
+            $sp = new SpecificPrice();
+            $sp->id_product = (int) $idProduct;
+            $sp->id_product_attribute = 0;
+            $sp->id_shop = 0;
+            $sp->id_shop_group = 0;
+            $sp->id_currency = 0;
+            $sp->id_country = 0;
+            $sp->id_group = 0;
+            $sp->id_customer = 0;
+            $sp->id_cart = 0;
+            $sp->id_specific_price_rule = 0;
+            $sp->price = -1;
+            $sp->from_quantity = 1;
+            $sp->reduction = 0;
+            $sp->reduction_type = 'amount';
+            $sp->reduction_tax = 1;
+            $sp->from = '0000-00-00 00:00:00';
+            $sp->to = '0000-00-00 00:00:00';
+            try {
+                if ($sp->add()) {
+                    $map[$idProduct] = (int) $sp->id;
+                }
+            } catch (Exception $e) {
+                PrestaShopLogger::addLog('josratarjetaregalo: no se pudo crear el precio sin descuento del producto ' . (int) $idProduct . ': ' . $e->getMessage(), 2);
+            }
+        }
+        Configuration::updateValue('JOSRATR_SP_IDS', json_encode($map));
+    }
+
+    protected function removeDiscountBlockers()
+    {
+        $map = json_decode((string) Configuration::get('JOSRATR_SP_IDS'), true);
+        foreach (is_array($map) ? $map : array() as $idSpecificPrice) {
+            $sp = new SpecificPrice((int) $idSpecificPrice);
+            if (Validate::isLoadedObject($sp)) {
+                $sp->delete();
+            }
+        }
+        Configuration::updateValue('JOSRATR_SP_IDS', '[]');
+        $ids = $this->getGiftProductIds();
+        if ($ids) {
+            Db::getInstance()->execute(
+                'DELETE FROM `' . _DB_PREFIX_ . 'product_group_reduction_cache`
+                WHERE `reduction` = 0 AND `id_product` IN (' . implode(',', array_map('intval', $ids)) . ')'
+            );
+        }
+    }
+
+    /** PrestaShop 8 y 9: precio de la tarjeta sin rebajas de ningún tipo (salvo que se permitan) */
+    public function hookActionProductPriceCalculation($params)
+    {
+        static $busy = false;
+        if ($busy || Configuration::get('JOSRATR_ALLOW_DISCOUNTS') || empty($params['id_product']) || !$this->isGiftProduct((int) $params['id_product'])) {
+            return;
+        }
+        $busy = true;
+        try {
+            $nothing = null;
+            $base = Product::getPriceStatic(
+                (int) $params['id_product'],
+                false,
+                isset($params['id_product_attribute']) ? (int) $params['id_product_attribute'] : null,
+                6,
+                null,
+                false,
+                false,
+                1,
+                false,
+                null,
+                null,
+                null,
+                $nothing,
+                isset($params['with_ecotax']) ? (bool) $params['with_ecotax'] : true,
+                false,
+                null,
+                true,
+                isset($params['id_customization']) ? (int) $params['id_customization'] : null
+            );
+            $params['price'] = (float) $base;
+            $params['specific_price_reduction'] = 0;
+        } catch (Exception $e) {
+            // Si algo falla, se queda el precio que haya calculado PrestaShop
+        }
+        $busy = false;
     }
 
     /**
@@ -1026,6 +1163,10 @@ class Josratarjetaregalo extends Module
         }
         Configuration::updateGlobalValue('JOSRATR_QUEUE_TS', time());
         try {
+            // PrestaShop rehace la caché de descuentos de grupo al tocar las reducciones por categoría
+            if (!Configuration::get('JOSRATR_ALLOW_DISCOUNTS')) {
+                $this->applyDiscountPolicy();
+            }
             JosratrGiftCard::processQueue(10);
         } catch (Exception $e) {
             PrestaShopLogger::addLog('josratarjetaregalo: envío programado: ' . $e->getMessage(), 2);

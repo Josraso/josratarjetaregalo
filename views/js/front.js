@@ -40,10 +40,40 @@
     if (!b) {
       return;
     }
-    var recipient = checked('josratr_mode') !== 'buyer';
-    var section = b.querySelector('.josratr-recipient');
-    if (section) {
-      section.style.display = recipient ? '' : 'none';
+    b.classList.toggle('is-buyer', checked('josratr_mode') === 'buyer');
+    var modes = b.querySelectorAll('.josratr-mode');
+    for (var i = 0; i < modes.length; i++) {
+      var input = modes[i].querySelector('input');
+      modes[i].classList.toggle('is-selected', !!(input && input.checked));
+    }
+  }
+
+  /**
+   * Coloca el bloque justo encima del botón "Añadir al carrito" del tema, para que el cliente
+   * rellene los datos y el botón le quede debajo (el hook de PrestaShop lo pinta después).
+   */
+  function placeBox() {
+    // Al cambiar cantidad o combinación algunos temas vuelven a pintar el hook: se queda el
+    // primer bloque (el ya colocado, con lo que el cliente haya escrito) y se quitan los demás
+    var all = document.querySelectorAll('.josratr-box');
+    for (var i = 1; i < all.length; i++) {
+      all[i].parentNode.removeChild(all[i]);
+    }
+    var b = box();
+    if (!b) {
+      return;
+    }
+    var form = productForm(null);
+    var button = form ? form.querySelector('[data-button-action="add-to-cart"], button.add-to-cart') : null;
+    if (!button) {
+      return;
+    }
+    var anchor = button.closest('.product-add-to-cart') || button.closest('.add') || button.parentNode;
+    if (!anchor || !anchor.parentNode || anchor.contains(b)) {
+      return;
+    }
+    if (anchor.previousElementSibling !== b) {
+      anchor.parentNode.insertBefore(b, anchor);
     }
   }
 
@@ -96,7 +126,8 @@
       var max = parseFloat(input.getAttribute('max'));
       if (!amount || amount < min || amount > max) {
         input.focus();
-        return input.parentNode.parentNode.querySelector('small').textContent;
+        var help = b.querySelector('[data-amount-help]');
+        return help ? help.textContent : '';
       }
     }
     if (recipient) {
@@ -241,6 +272,7 @@
 
   // Al cambiar de combinación, el tema vuelve a pintar la ficha
   function init() {
+    placeBox();
     refreshMode();
     refreshCounter();
     refreshDesigns();
