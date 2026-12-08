@@ -1,5 +1,10 @@
 # Cambios
 
+## 1.0.1 — 2026-12-08
+
+- Arreglado: la instalación fallaba con "La propiedad Product->link_rewrite no es válida" en PrestaShop 8 y 9 al crear los productos de tarjeta regalo. Ahora las URLs de los productos son tarjeta-regalo-50, tarjeta-regalo-100… y el nombre lleva el importe con un espacio normal.
+- Si al instalar no se pueden crear los productos, el módulo se instala igualmente y al abrir su configuración se reintenta y se dice el motivo.
+
 ## 1.0.0 — 2026-12-08
 
 Primera versión.

@@ -44,7 +44,7 @@ class Josratarjetaregalo extends Module
     {
         $this->name = 'josratarjetaregalo';
         $this->tab = 'pricing_promotion';
-        $this->version = '1.0.0';
+        $this->version = '1.0.1';
         $this->author = 'josra';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -92,11 +92,11 @@ class Josratarjetaregalo extends Module
         if (!parent::install()) {
             return false;
         }
+        // Si algo de la puesta en marcha falla (por ejemplo, crear los productos), el módulo queda
+        // instalado igualmente y al abrir su configuración se reintenta y se explica el motivo
         $result = $this->ensureSetup(true);
         if ($result !== true) {
-            $this->_errors[] = $result;
-
-            return false;
+            PrestaShopLogger::addLog('josratarjetaregalo: ' . $result, 2);
         }
 
         return true;
@@ -425,10 +425,11 @@ class Josratarjetaregalo extends Module
             $idProduct = isset($map[$key]) ? (int) $map[$key] : 0;
             if (!$idProduct || !Validate::isLoadedObject(new Product($idProduct))) {
                 $idProduct = $this->createGiftProduct(
-                    sprintf($this->l('Tarjeta regalo %s'), JosratrGiftCard::price($amount)),
+                    sprintf($this->l('Tarjeta regalo %s'), $this->plainAmount($amount)),
                     $amount,
                     $idCategory,
-                    'JOSRATR-' . $key
+                    'JOSRATR-' . $key,
+                    'tarjeta-regalo-' . str_replace('.', '-', $key)
                 );
                 if (!$idProduct) {
                     return sprintf($this->l('No se ha podido crear el producto de la tarjeta de %s.'), JosratrGiftCard::price($amount));
@@ -448,7 +449,7 @@ class Josratarjetaregalo extends Module
         $idFree = $this->getFreeProductId();
         if (Configuration::get('JOSRATR_FREE_ENABLED')) {
             if (!$idFree || !Validate::isLoadedObject(new Product($idFree))) {
-                $idFree = $this->createGiftProduct($this->l('Tarjeta regalo (importe a elegir)'), 0, $idCategory, 'JOSRATR-LIBRE');
+                $idFree = $this->createGiftProduct($this->l('Tarjeta regalo (importe a elegir)'), 0, $idCategory, 'JOSRATR-LIBRE', 'tarjeta-regalo-importe-libre');
                 if (!$idFree) {
                     return $this->l('No se ha podido crear el producto de la tarjeta de importe libre.');
                 }
@@ -467,6 +468,25 @@ class Josratarjetaregalo extends Module
         }
 
         return true;
+    }
+
+    /**
+     * Importe para el nombre del producto, con espacios normales: el formato de precio de
+     * PrestaShop 8/9 usa un espacio especial antes del € que no vale en nombres ni URLs.
+     */
+    protected function plainAmount($amount)
+    {
+        $decimals = floor($amount) == $amount ? 0 : 2;
+
+        return number_format((float) $amount, $decimals, ',', '.') . ' ' . $this->currencySign();
+    }
+
+    protected function currencySign()
+    {
+        $currency = Currency::getCurrencyInstance((int) Configuration::get('PS_CURRENCY_DEFAULT'));
+        $sign = Validate::isLoadedObject($currency) && isset($currency->sign) ? (string) $currency->sign : '€';
+
+        return $sign !== '' ? $sign : '€';
     }
 
     protected function amountKey($amount)
@@ -497,8 +517,12 @@ class Josratarjetaregalo extends Module
         return (int) $category->id;
     }
 
-    protected function createGiftProduct($name, $amount, $idCategory, $reference)
+    protected function createGiftProduct($name, $amount, $idCategory, $reference, $linkRewrite)
     {
+        $linkRewrite = Tools::str2url($linkRewrite);
+        if (!Validate::isLinkRewrite($linkRewrite)) {
+            $linkRewrite = 'tarjeta-regalo';
+        }
         $product = new Product();
         $product->name = array();
         $product->link_rewrite = array();
@@ -508,7 +532,7 @@ class Josratarjetaregalo extends Module
             : $this->l('Tarjeta regalo con el importe que tú elijas. Escribe un mensaje, elige el diseño y decide si se la enviamos por email a quien quieras o te la mandamos a ti para entregarla.');
         foreach (Language::getLanguages(false) as $lang) {
             $product->name[(int) $lang['id_lang']] = $name;
-            $product->link_rewrite[(int) $lang['id_lang']] = Tools::str2url($name);
+            $product->link_rewrite[(int) $lang['id_lang']] = $linkRewrite;
             $product->description_short[(int) $lang['id_lang']] = '<p>' . $description . '</p>';
         }
         $product->reference = $reference;
