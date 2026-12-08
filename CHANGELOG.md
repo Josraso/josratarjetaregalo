@@ -1,5 +1,9 @@
 # Cambios
 
+## 1.2.3 — 2026-12-08
+
+- PDF: arreglado que en algunos visores se montaran las líneas del texto «Cómo se usa» y del mensaje.
+
 ## 1.2.2 — 2026-12-08
 
 - PDF de la tarjeta nuevo: folio A4 en vertical con la tarjeta a tamaño real (85,6 × 54 mm, como una de crédito) y marcas para recortar. En la cara van el diseño, el importe, el código y la fecha de caducidad; en el reverso, para quién es, de parte de quién y el mensaje. Debajo se explica cómo usarla.

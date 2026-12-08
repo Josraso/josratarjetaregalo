@@ -46,7 +46,7 @@ class Josratarjetaregalo extends Module
     {
         $this->name = 'josratarjetaregalo';
         $this->tab = 'pricing_promotion';
-        $this->version = '1.2.2';
+        $this->version = '1.2.3';
         $this->author = 'josra';
         $this->need_instance = 0;
         $this->bootstrap = true;

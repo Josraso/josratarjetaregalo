@@ -771,6 +771,8 @@ class JosratrGiftCard
             $pdf->SetMargins(0, 0, 0);
             $pdf->SetAutoPageBreak(false, 0);
             $pdf->AddPage();
+            // Interlineado holgado: con el alto fijo de línea, algunos visores montaban las líneas
+            $pdf->setCellHeightRatio(1.4);
 
             $font = 'dejavusans';
             $pageW = $pdf->getPageWidth();
@@ -853,11 +855,11 @@ class JosratrGiftCard
             }
             if ((string) $card['message'] !== '') {
                 $pdf->SetFont($font, 'I', 8);
-                $pdf->MultiCell($cw - 10, 3.6, (string) $card['message'], 0, 'L', false, 1, $x2 + 5, $by + 1, true, 0, false, true, $y + $ch - 12 - ($by + 1), 'T', true);
+                $pdf->MultiCell($cw - 10, 0, (string) $card['message'], 0, 'L', false, 1, $x2 + 5, $by + 1, true, 0, false, true, $y + $ch - 12 - ($by + 1), 'T', true);
             }
             $pdf->SetFont($font, '', 5.5);
             $pdf->SetTextColor(120, 120, 120);
-            $pdf->MultiCell($cw - 10, 2.6, sprintf(
+            $pdf->MultiCell($cw - 10, 0, sprintf(
                 self::l('Úsala en %s escribiendo el código en el carrito. Si no la gastas entera, el resto queda para otra compra.'),
                 Tools::getShopDomainSsl(false)
             ), 0, 'L', false, 1, $x2 + 5, $y + $ch - 9.5, true, 0, false, true, 7, 'T', true);
@@ -882,7 +884,7 @@ class JosratrGiftCard
             $pdf->Cell(2 * $cw + $gap, 6, self::l('Cómo se usa'), 0, 2, 'L');
             $pdf->SetFont($font, '', 9.5);
             $pdf->SetTextColor(70, 70, 70);
-            $pdf->MultiCell(2 * $cw + $gap, 5, sprintf(
+            $pdf->MultiCell(2 * $cw + $gap, 0, sprintf(
                 self::l('Entra en %s, elige lo que quieras y, en el carrito, escribe el código %s en el apartado de códigos de descuento. La tarjeta vale %s y se puede usar hasta el %s. Si no la gastas entera, el resto queda para otra compra; el saldo se puede consultar en la tienda.'),
                 Tools::getShopDomainSsl(false),
                 $balance['code'],
