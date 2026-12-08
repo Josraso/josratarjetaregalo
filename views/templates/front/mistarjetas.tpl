@@ -31,7 +31,7 @@
             <td>{$card.balance_txt|escape:'html':'UTF-8'}</td>
             <td>
               {if !$card.is_buyer}
-                {l s='Para ti, de %s' sprintf=[$card.sender_name] mod='josratarjetaregalo'}
+                {l s='Para ti, de' mod='josratarjetaregalo'} {$card.sender_name|escape:'html':'UTF-8'}
               {elseif $card.mode == 'recipient'}
                 {$card.recipient_name|escape:'html':'UTF-8'}<br><small>{$card.recipient_email|escape:'html':'UTF-8'}</small>
               {else}

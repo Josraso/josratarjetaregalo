@@ -42,7 +42,8 @@ class JosratarjetaregaloComprarModuleFrontController extends ModuleFrontControll
             return $this->fail($module->l('La página ha caducado. Recárgala y vuelve a intentarlo.', 'comprar'));
         }
 
-        $idProduct = (int) Tools::getValue('id_product');
+        // No se llama id_product: PrestaShop trata ese parámetro en las URL de módulos
+        $idProduct = (int) Tools::getValue('jtr_product');
         if (!$module->isGiftProduct($idProduct)) {
             return $this->fail($module->l('Este producto no es una tarjeta regalo.', 'comprar'));
         }

@@ -1,5 +1,15 @@
 # Cambios
 
+## 1.2.0 — 2026-12-08
+
+- Ficha de la tarjeta rehecha: pasos numerados (importe, cómo se entrega, para quién, mensaje y diseño), botones grandes para elegir, vista previa de la tarjeta con el importe y un resumen de lo elegido, y el botón «Añadir al carrito» con la cantidad al final del bloque. Va debajo del precio, en el sitio de las combinaciones.
+- Arreglado: los botones «Se la enviamos nosotros» / «Me la enviáis a mí» no cambiaban nada y el botón de abajo no añadía al carrito.
+- Arreglado: con el botón del tema (o el de los listados) se podía meter la tarjeta en el carrito sin sus datos, y la de importe libre quedaba a 0 €. Ahora PrestaShop no deja añadirla sin rellenar la ficha, y un pedido con una línea así no genera tarjeta (queda anotado en el registro).
+- Arreglado: en PrestaShop 8 y 9 la tarjeta salía más barata (el precio sin IVA en lugar del importe, y con descuento a los profesionales). Ahora una tarjeta de 50 € cuesta 50 € a todos los clientes, salvo que se activen los descuentos en los ajustes.
+- Nuevo ajuste «Color de la ficha» para los botones y lo elegido.
+- Nuevo hook displayJosraTarjetaRegalo para colocar la ficha en otro sitio de la plantilla.
+- Ajustes: los estados de pedido se marcan con casillas normales y la tarea programada muestra también los comandos wget y curl.
+
 ## 1.1.1 — 2026-12-08
 
 - La ficha de la tarjeta lleva su propio botón «Añadir al carrito» al final del bloque, con la cantidad al lado. El botón del tema se oculta en esa ficha; si se pulsa otro botón de añadir (barra fija del tema), también pide los datos de la tarjeta.

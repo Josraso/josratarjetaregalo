@@ -39,13 +39,14 @@ class Josratarjetaregalo extends Module
         'JOSRATR_DESIGNS_OFF' => '[]',
         'JOSRATR_DEFAULT_DESIGN' => 'generico',
         'JOSRATR_ALLOW_DISCOUNTS' => 0,
+        'JOSRATR_ACCENT' => '#8e1b22',
     );
 
     public function __construct()
     {
         $this->name = 'josratarjetaregalo';
         $this->tab = 'pricing_promotion';
-        $this->version = '1.1.1';
+        $this->version = '1.2.0';
         $this->author = 'josra';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -73,6 +74,7 @@ class Josratarjetaregalo extends Module
             'displayHeader',
             'actionFrontControllerSetMedia',
             'displayProductAdditionalInfo',
+            'displayJosraTarjetaRegalo',
             'displayCustomization',
             'actionOrderStatusPostUpdate',
             'actionValidateOrder',
@@ -120,7 +122,7 @@ class Josratarjetaregalo extends Module
             Configuration::deleteByName($key);
         }
         $this->removeDiscountBlockers();
-        foreach (array('JOSRATR_SP_IDS', 'JOSRATR_PRODUCTS', 'JOSRATR_FREE_PRODUCT', 'JOSRATR_ID_CATEGORY', 'JOSRATR_PAID_STATES', 'JOSRATR_CANCEL_STATES', 'JOSRATR_CRON_TOKEN', 'JOSRATR_QUEUE_TS') as $key) {
+        foreach (array('JOSRATR_SP_IDS', 'JOSRATR_FIELD_PRODUCTS', 'JOSRATR_PRODUCTS', 'JOSRATR_FREE_PRODUCT', 'JOSRATR_ID_CATEGORY', 'JOSRATR_PAID_STATES', 'JOSRATR_CANCEL_STATES', 'JOSRATR_CRON_TOKEN', 'JOSRATR_QUEUE_TS') as $key) {
             Configuration::deleteByName($key);
         }
         Configuration::deleteByName('JOSRATARJETAREGALO_UPD_TS');
@@ -471,6 +473,7 @@ class Josratarjetaregalo extends Module
                 $this->ensureCustomizationField($idProduct);
             }
         }
+        $this->releaseCustomizationFields();
 
         $this->applyDiscountPolicy();
 
@@ -569,38 +572,50 @@ class Josratarjetaregalo extends Module
         }
     }
 
-    /** PrestaShop 8 y 9: precio de la tarjeta sin rebajas de ningún tipo (salvo que se permitan) */
+    /**
+     * PrestaShop 8 y 9: precio de la tarjeta sin rebajas de ningún tipo (salvo que se permitan).
+     * Se vuelve a calcular con los mismos datos que ha usado PrestaShop (IVA, país, grupo,
+     * personalización...) pero sin descuentos: así el precio con IVA sigue siendo el importe.
+     */
     public function hookActionProductPriceCalculation($params)
     {
         static $busy = false;
         if ($busy || Configuration::get('JOSRATR_ALLOW_DISCOUNTS') || empty($params['id_product']) || !$this->isGiftProduct((int) $params['id_product'])) {
             return;
         }
+        $params['specific_price_reduction'] = 0;
+        if (!empty($params['only_reduc'])) {
+            return;
+        }
         $busy = true;
         try {
-            $nothing = null;
-            $base = Product::getPriceStatic(
+            $specificPrice = null;
+            $price = Product::priceCalculation(
+                $params['id_shop'],
                 (int) $params['id_product'],
-                false,
-                isset($params['id_product_attribute']) ? (int) $params['id_product_attribute'] : null,
+                $params['id_product_attribute'],
+                $params['id_country'],
+                $params['id_state'],
+                $params['zip_code'],
+                $params['id_currency'],
+                $params['id_group'],
+                $params['quantity'],
+                $params['use_tax'],
                 6,
-                null,
                 false,
                 false,
-                1,
+                $params['with_ecotax'],
+                $specificPrice,
                 false,
-                null,
-                null,
-                null,
-                $nothing,
-                isset($params['with_ecotax']) ? (bool) $params['with_ecotax'] : true,
-                false,
-                null,
-                true,
-                isset($params['id_customization']) ? (int) $params['id_customization'] : null
+                $params['id_customer'],
+                $params['use_customer_price'],
+                $params['id_cart'],
+                $params['real_quantity'],
+                isset($params['id_customization']) ? (int) $params['id_customization'] : 0
             );
-            $params['price'] = (float) $base;
-            $params['specific_price_reduction'] = 0;
+            if ($price !== null) {
+                $params['price'] = (float) $price;
+            }
         } catch (Exception $e) {
             // Si algo falla, se queda el precio que haya calculado PrestaShop
         }
@@ -740,13 +755,23 @@ class Josratarjetaregalo extends Module
             Db::getInstance()->insert('customization_field', array(
                 'id_product' => (int) $idProduct,
                 'type' => 1,
-                'required' => 0,
+                'required' => 1,
                 'is_module' => 1,
             ));
             $id = (int) Db::getInstance()->Insert_ID();
         }
         if (!$id) {
             return 0;
+        }
+        // Campo obligatorio (y oculto, es del módulo): así PrestaShop no deja meter la tarjeta en el
+        // carrito por su botón, el de los listados o la barra fija del tema sin los datos de la
+        // tarjeta, que es lo que dejaba líneas a 0 € en el importe libre
+        Db::getInstance()->update('customization_field', array('required' => 1), '`id_customization_field` = ' . (int) $id);
+        $tracked = json_decode((string) Configuration::get('JOSRATR_FIELD_PRODUCTS'), true);
+        $tracked = is_array($tracked) ? array_map('intval', $tracked) : array();
+        if (!in_array((int) $idProduct, $tracked, true)) {
+            $tracked[] = (int) $idProduct;
+            Configuration::updateValue('JOSRATR_FIELD_PRODUCTS', json_encode($tracked));
         }
         $shops = Shop::getShops(false, null, true);
         foreach (Language::getLanguages(false) as $lang) {
@@ -763,10 +788,41 @@ class Josratarjetaregalo extends Module
             'SELECT COUNT(*) FROM `' . _DB_PREFIX_ . 'customization_field` WHERE `id_product` = ' . (int) $idProduct . ' AND `type` = 1'
             . ($this->hasColumn('customization_field', 'is_deleted') ? ' AND `is_deleted` = 0' : '')
         );
-        Db::getInstance()->update('product', array('customizable' => 1, 'text_fields' => max(1, $fields)), '`id_product` = ' . (int) $idProduct . ' AND `customizable` = 0');
-        Db::getInstance()->update('product_shop', array('customizable' => 1, 'text_fields' => max(1, $fields)), '`id_product` = ' . (int) $idProduct . ' AND `customizable` = 0');
+        Db::getInstance()->update('product', array('customizable' => 2, 'text_fields' => max(1, $fields)), '`id_product` = ' . (int) $idProduct);
+        Db::getInstance()->update('product_shop', array('customizable' => 2, 'text_fields' => max(1, $fields)), '`id_product` = ' . (int) $idProduct);
 
         return $id;
+    }
+
+    /**
+     * Un producto propio que deja de ser tarjeta regalo vuelve a venderse con el botón normal:
+     * su campo de tarjeta deja de ser obligatorio.
+     */
+    protected function releaseCustomizationFields()
+    {
+        $tracked = json_decode((string) Configuration::get('JOSRATR_FIELD_PRODUCTS'), true);
+        if (!is_array($tracked)) {
+            return;
+        }
+        $gift = $this->getGiftProductIds(false);
+        $keep = array();
+        foreach (array_map('intval', $tracked) as $idProduct) {
+            if (in_array($idProduct, $gift, true)) {
+                $keep[] = $idProduct;
+                continue;
+            }
+            $idField = $this->getCustomizationFieldId($idProduct);
+            if ($idField) {
+                Db::getInstance()->update('customization_field', array('required' => 0), '`id_customization_field` = ' . (int) $idField);
+            }
+            $deleted = $this->hasColumn('customization_field', 'is_deleted') ? ' AND `is_deleted` = 0' : '';
+            $required = (int) Db::getInstance()->getValue('SELECT COUNT(*) FROM `' . _DB_PREFIX_ . 'customization_field` WHERE `required` = 1 AND `id_product` = ' . $idProduct . $deleted);
+            if (!$required) {
+                Db::getInstance()->update('product', array('customizable' => 1), '`id_product` = ' . $idProduct . ' AND `customizable` = 2');
+                Db::getInstance()->update('product_shop', array('customizable' => 1), '`id_product` = ' . $idProduct . ' AND `customizable` = 2');
+            }
+        }
+        Configuration::updateValue('JOSRATR_FIELD_PRODUCTS', json_encode($keep));
     }
 
     public function getCustomizationFieldId($idProduct)
@@ -925,6 +981,7 @@ class Josratarjetaregalo extends Module
             if ($this->isGiftProduct($idProduct)) {
                 $controller->registerStylesheet('josratr-front', 'modules/' . $this->name . '/views/css/front.css', array('media' => 'all', 'priority' => 150));
                 $controller->registerJavascript('josratr-front', 'modules/' . $this->name . '/views/js/front.js', array('position' => 'bottom', 'priority' => 150));
+                Media::addJsDef(array('jtrData' => $this->getFrontData($idProduct)));
             }
         }
 
@@ -991,8 +1048,27 @@ class Josratarjetaregalo extends Module
         }
     }
 
+    /**
+     * Sitio de respaldo para la ficha de la tarjeta. El JS la coloca debajo del precio, donde van
+     * las combinaciones, y solo usa este hueco si la plantilla no tiene formulario de producto.
+     */
     public function hookDisplayProductAdditionalInfo($params)
     {
+        return $this->renderMount($params, 'additional');
+    }
+
+    /**
+     * Hook propio para colocar la ficha donde se quiera en la plantilla:
+     * {hook h='displayJosraTarjetaRegalo' product=$product}
+     */
+    public function hookDisplayJosraTarjetaRegalo($params)
+    {
+        return $this->renderMount($params, 'custom');
+    }
+
+    protected function renderMount($params, $where)
+    {
+        static $done = array();
         $idProduct = 0;
         if (isset($params['product'])) {
             $product = $params['product'];
@@ -1001,34 +1077,106 @@ class Josratarjetaregalo extends Module
         if (!$idProduct) {
             $idProduct = (int) Tools::getValue('id_product');
         }
-        if (!$this->isGiftProduct($idProduct)) {
+        if (!$this->isGiftProduct($idProduct) || isset($done[$where])) {
             return '';
         }
-        $free = $this->isFreeProduct($idProduct);
-        $customer = $this->context->customer;
-        $this->context->smarty->assign(array(
-            'josratr' => array(
-                'id_product' => $idProduct,
-                'ajax_url' => $this->context->link->getModuleLink($this->name, 'comprar', array(), true),
-                'token' => Tools::getToken(false),
-                'designs' => $this->getDesigns(true),
-                'default_design' => $this->getDefaultDesign(),
-                'free' => $free,
-                'free_min' => (float) Configuration::get('JOSRATR_FREE_MIN'),
-                'free_max' => (float) Configuration::get('JOSRATR_FREE_MAX'),
-                'currency_sign' => $this->context->currency->sign,
-                'msg_maxlen' => (int) Configuration::get('JOSRATR_MSG_MAXLEN'),
-                'allow_schedule' => (bool) Configuration::get('JOSRATR_ALLOW_SCHEDULE'),
-                'today' => date('Y-m-d'),
-                'max_date' => date('Y-m-d', strtotime('+1 year')),
-                'sender_name' => Validate::isLoadedObject($customer) ? $customer->firstname : '',
-                'expiry_months' => (int) Configuration::get('JOSRATR_EXPIRY_MONTHS'),
-                // Valor de la tarjeta, por si el tema enseña el precio sin IVA (grupos profesionales)
-                'value_txt' => $this->getNominalAmount($idProduct) > 0 ? JosratrGiftCard::price($this->getNominalAmount($idProduct)) : '',
-            ),
-        ));
+        $done[$where] = true;
 
-        return $this->display(__FILE__, 'views/templates/hook/product.tpl');
+        return '<div class="jtr-mount" data-jtr-mount="' . ($where === 'custom' ? 'custom' : 'additional') . '"></div>';
+    }
+
+    /** Datos y textos de la ficha para el JS (sin campos en la plantilla: lo pinta todo el JS) */
+    protected function getFrontData($idProduct)
+    {
+        $customer = $this->context->customer;
+        $currency = $this->context->currency;
+        $free = null;
+        if ($this->isFreeProduct($idProduct)) {
+            $min = (float) Configuration::get('JOSRATR_FREE_MIN');
+            $max = (float) Configuration::get('JOSRATR_FREE_MAX');
+            $quick = array();
+            foreach (array(20, 25, 30, 50, 75, 100, 150, 200, 300, 500) as $candidate) {
+                if ($candidate >= $min && $candidate <= $max && count($quick) < 5) {
+                    $quick[] = $candidate;
+                }
+            }
+            $free = array('min' => $min, 'max' => $max, 'quick' => $quick);
+        }
+        $value = $this->getNominalAmount($idProduct);
+        if ($value <= 0 && !$free) {
+            // Producto propio marcado como tarjeta: lo que cuesta (si tiene combinaciones, la de por defecto)
+            $value = (float) Product::getPriceStatic((int) $idProduct, true, null, 2);
+        }
+        $designs = array();
+        foreach ($this->getDesigns(true) as $design) {
+            $designs[] = array('key' => $design['key'], 'name' => $design['name'], 'url' => $design['url']);
+        }
+        $locale = isset($this->context->language->locale) && $this->context->language->locale
+            ? $this->context->language->locale : $this->context->language->language_code;
+        $accent = (string) Configuration::get('JOSRATR_ACCENT');
+        $msgMax = (int) Configuration::get('JOSRATR_MSG_MAXLEN');
+
+        return array(
+            'idProduct' => (int) $idProduct,
+            'ajax' => $this->context->link->getModuleLink($this->name, 'comprar', array(), true),
+            'token' => Tools::getToken(false),
+            'designs' => $designs,
+            'defaultDesign' => $this->getDefaultDesign(),
+            'free' => $free,
+            'value' => round($value, 2),
+            'isNominal' => $this->getNominalAmount($idProduct) > 0,
+            'currency' => $currency->iso_code,
+            'currencySign' => $currency->sign,
+            'locale' => $locale,
+            'accent' => preg_match('/^#[0-9a-fA-F]{6}$/', $accent) ? $accent : '#8e1b22',
+            'msgMax' => $msgMax,
+            'allowSchedule' => (bool) Configuration::get('JOSRATR_ALLOW_SCHEDULE'),
+            'today' => date('Y-m-d'),
+            'maxDate' => date('Y-m-d', strtotime('+1 year')),
+            'senderName' => Validate::isLoadedObject($customer) ? $customer->firstname : '',
+            'texts' => array(
+                'title' => $this->l('Personaliza tu tarjeta regalo'),
+                'howMuch' => $this->l('¿Cuánto quieres regalar?'),
+                'between' => sprintf($this->l('Entre %s y %s'), JosratrGiftCard::price($free ? $free['min'] : 0), JosratrGiftCard::price($free ? $free['max'] : 0)),
+                'other' => $this->l('Otro importe'),
+                'how' => $this->l('¿Cómo la entregamos?'),
+                'byEmail' => $this->l('Se la enviamos nosotros'),
+                'byEmailSub' => $this->l('Le llega por email a quien la recibe, el día que elijas'),
+                'toMe' => $this->l('Me la enviáis a mí'),
+                'toMeSub' => $this->l('Te llega en PDF para imprimirla o reenviarla tú'),
+                'forWho' => $this->l('¿Para quién es?'),
+                'name' => $this->l('Su nombre'),
+                'nameOptional' => $this->l('Su nombre (opcional, sale en la tarjeta)'),
+                'email' => $this->l('Su email'),
+                'when' => $this->l('¿Cuándo se la enviamos?'),
+                'whenNow' => $this->l('Al confirmar el pago'),
+                'whenDate' => $this->l('Un día concreto'),
+                'message' => $this->l('Tu mensaje'),
+                'from' => $this->l('De parte de'),
+                'text' => sprintf($this->l('Mensaje (opcional, hasta %d caracteres)'), $msgMax),
+                'textPh' => $this->l('¡Feliz cumpleaños! Disfrútalo.'),
+                'design' => $this->l('Elige el diseño'),
+                'less' => $this->l('Una menos'),
+                'more' => $this->l('Una más'),
+                'add' => $this->l('Añadir al carrito'),
+                'addN' => $this->l('Añadir %d tarjetas al carrito'),
+                'adding' => $this->l('Añadiendo…'),
+                'added' => $this->l('Tarjeta añadida al carrito.'),
+                'note' => sprintf($this->l('Caduca a los %d meses. Se puede gastar en varias compras hasta agotar el saldo.'), (int) Configuration::get('JOSRATR_EXPIRY_MONTHS')),
+                'sumEmail' => $this->l('Se envía por email a %s'),
+                'sumOn' => $this->l('el %s.'),
+                'sumNow' => $this->l('al confirmar el pago.'),
+                'sumMe' => $this->l('Te la enviamos a ti en PDF al confirmar el pago.'),
+                'sumCard' => $this->l('Tarjeta regalo de %s'),
+                'sumFor' => $this->l('para %s'),
+                'sumFrom' => $this->l('De parte de %s'),
+                'errAmount' => sprintf($this->l('Elige un importe entre %s y %s.'), JosratrGiftCard::price($free ? $free['min'] : 0), JosratrGiftCard::price($free ? $free['max'] : 0)),
+                'errName' => $this->l('Escribe el nombre de la persona que recibe la tarjeta.'),
+                'errEmail' => $this->l('Escribe un email válido para enviarle la tarjeta.'),
+                'errDate' => $this->l('Elige el día en que se envía la tarjeta.'),
+                'errGeneric' => $this->l('No se ha podido añadir la tarjeta al carrito. Recarga la página y vuelve a intentarlo.'),
+            ),
+        );
     }
 
     /** Texto de la personalización en el carrito, pedido y emails de PrestaShop */
@@ -1096,6 +1244,11 @@ class Josratarjetaregalo extends Module
 
     public function hookDisplayAdminOrder($params)
     {
+        // En 1.7.7+ la página de pedido es la nueva y el bloque sale por displayAdminOrderSide
+        if (version_compare(_PS_VERSION_, '1.7.7.0', '>=')) {
+            return '';
+        }
+
         return $this->renderAdminOrder(isset($params['id_order']) ? (int) $params['id_order'] : 0);
     }
 

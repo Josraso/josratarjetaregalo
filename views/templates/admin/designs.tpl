@@ -38,6 +38,6 @@
         <p class="help-block">{l s='JPG o PNG apaisado, mejor de 1200 × 600 píxeles. Se ajusta a ese tamaño sin recortar.' mod='josratarjetaregalo'}</p>
       </div>
     </div>
-    <div class="panel-footer"><button type="submit" name="submitJosratrDesignUpload" value="1" class="btn btn-default pull-right"><i class="process-icon-upload"></i> {l s='Subir' mod='josratarjetaregalo'}</button></div>
+    <div class="panel-footer"><button type="submit" name="submitJosratrDesignUpload" value="1" class="btn btn-primary pull-right"><i class="icon-upload"></i> {l s='Subir' mod='josratarjetaregalo'}</button></div>
   </div>
 </form>

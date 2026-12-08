@@ -102,6 +102,10 @@ class JosratrAdmin
         if ($maxlen < 20 || $maxlen > 1000) {
             $errors[] = $this->l('La longitud del mensaje tiene que estar entre 20 y 1000 caracteres.');
         }
+        $accent = trim((string) Tools::getValue('JOSRATR_ACCENT'));
+        if (!preg_match('/^#[0-9a-fA-F]{6}$/', $accent)) {
+            $errors[] = $this->l('El color de la ficha tiene que ser un color en formato #rrggbb, por ejemplo #8e1b22.');
+        }
         $idTax = (int) Tools::getValue('JOSRATR_ID_TAX_RULES_GROUP');
         if ($idTax && !Validate::isLoadedObject(new TaxRulesGroup($idTax))) {
             $errors[] = $this->l('El grupo de impuestos elegido no existe.');
@@ -140,6 +144,7 @@ class JosratrAdmin
         Configuration::updateValue('JOSRATR_CUMULABLE', (int) Tools::getValue('JOSRATR_CUMULABLE'));
         Configuration::updateValue('JOSRATR_ALLOW_DISCOUNTS', (int) Tools::getValue('JOSRATR_ALLOW_DISCOUNTS'));
         Configuration::updateValue('JOSRATR_MSG_MAXLEN', $maxlen);
+        Configuration::updateValue('JOSRATR_ACCENT', $accent);
         Configuration::updateValue('JOSRATR_ALLOW_SCHEDULE', (int) Tools::getValue('JOSRATR_ALLOW_SCHEDULE'));
         Configuration::updateValue('JOSRATR_EXTRA_PRODUCTS', implode(',', array_unique($extra)));
         Configuration::updateValue('JOSRATR_PAID_STATES', json_encode($paid));
@@ -626,7 +631,7 @@ class JosratrAdmin
                 'legend' => array('title' => $this->l('Importes'), 'icon' => 'icon-eur'),
                 'input' => array(
                     array(
-                        'type' => 'text', 'name' => 'JOSRATR_AMOUNTS', 'label' => $this->l('Importes fijos'),
+                        'type' => 'text', 'name' => 'JOSRATR_AMOUNTS', 'label' => $this->l('Importes fijos'), 'col' => 9,
                         'desc' => $this->l('Separados por comas, por ejemplo 50,100,150. Se crea un producto por importe en la categoría "Tarjetas regalo"; si quitas uno, su producto se desactiva (no se borra).')
                             . ($products ? '<br>' . $this->l('Productos actuales:') . ' ' . implode(', ', $products) : ''),
                     ),
@@ -638,7 +643,7 @@ class JosratrAdmin
                     array('type' => 'text', 'name' => 'JOSRATR_FREE_MIN', 'label' => $this->l('Importe libre: mínimo'), 'suffix' => $this->context->currency->sign, 'class' => 'fixed-width-sm'),
                     array('type' => 'text', 'name' => 'JOSRATR_FREE_MAX', 'label' => $this->l('Importe libre: máximo'), 'suffix' => $this->context->currency->sign, 'class' => 'fixed-width-sm'),
                     array(
-                        'type' => 'text', 'name' => 'JOSRATR_EXTRA_PRODUCTS', 'label' => $this->l('Otros productos que son tarjeta regalo'),
+                        'type' => 'text', 'name' => 'JOSRATR_EXTRA_PRODUCTS', 'label' => $this->l('Otros productos que son tarjeta regalo'), 'col' => 9,
                         'desc' => $this->l('IDs separados por comas. Por si prefieres montar tú un producto con combinaciones (una por importe): el importe de la tarjeta será lo que se pague por cada unidad.'),
                     ),
                     array(
@@ -669,6 +674,10 @@ class JosratrAdmin
             array('form' => array(
                 'legend' => array('title' => $this->l('Personalización y envío'), 'icon' => 'icon-envelope'),
                 'input' => array(
+                    array(
+                        'type' => 'color', 'name' => 'JOSRATR_ACCENT', 'label' => $this->l('Color de la ficha'),
+                        'desc' => $this->l('Color de los botones y de lo elegido en la ficha de la tarjeta regalo. Por defecto #8e1b22.'),
+                    ),
                     array('type' => 'text', 'name' => 'JOSRATR_MSG_MAXLEN', 'label' => $this->l('Longitud máxima del mensaje'), 'suffix' => $this->l('caracteres'), 'class' => 'fixed-width-sm'),
                     array(
                         'type' => 'switch', 'name' => 'JOSRATR_ALLOW_SCHEDULE', 'label' => $this->l('Dejar elegir la fecha de envío'), 'is_bool' => true,
@@ -676,9 +685,12 @@ class JosratrAdmin
                         'values' => $this->switchValues('schedule'),
                     ),
                     array(
-                        'type' => 'html', 'name' => 'josratr_cron', 'label' => $this->l('Envío programado'),
+                        'type' => 'html', 'name' => 'josratr_cron', 'label' => $this->l('Envío programado'), 'col' => 9,
                         'html_content' => '<p class="form-control-static">' . $this->l('Para que salgan a su hora, crea en Plesk (Tareas programadas, tipo "Recuperar una URL") una tarea que abra esta dirección cada 15 minutos:') . '</p>'
                             . '<input type="text" class="form-control" readonly value="' . Tools::safeOutput($this->module->getCronUrl()) . '" onclick="this.select()">'
+                            . '<p class="form-control-static">' . $this->l('O, si la tarea es de tipo "Ejecutar un comando", una de estas:') . '</p>'
+                            . '<input type="text" class="form-control" readonly value="' . Tools::safeOutput("wget -q -O /dev/null '" . $this->module->getCronUrl() . "'") . '" onclick="this.select()">'
+                            . '<input type="text" class="form-control" style="margin-top:6px" readonly value="' . Tools::safeOutput("curl -s -o /dev/null '" . $this->module->getCronUrl() . "'") . '" onclick="this.select()">'
                             . '<p class="help-block">' . $this->l('Si no la creas, también salen cuando alguien visita la tienda o entra en el back-office (como mucho cada 15 minutos).') . '</p>',
                     ),
                 ),
@@ -688,14 +700,12 @@ class JosratrAdmin
                 'legend' => array('title' => $this->l('Estados de pedido'), 'icon' => 'icon-time'),
                 'input' => array(
                     array(
-                        'type' => 'checkbox', 'name' => 'JOSRATR_PAID_STATES', 'label' => $this->l('Pedido pagado'),
-                        'desc' => $this->l('Al pasar a uno de estos estados se crean las tarjetas y se envían.'),
-                        'values' => array('query' => $states, 'id' => 'id_order_state', 'name' => 'name'),
+                        'type' => 'html', 'name' => 'josratr_paid_states', 'label' => $this->l('Pedido pagado'), 'col' => 9,
+                        'html_content' => $this->stateBoxes('JOSRATR_PAID_STATES', $states, $this->l('Al pasar a uno de estos estados se crean las tarjetas y se envían.')),
                     ),
                     array(
-                        'type' => 'checkbox', 'name' => 'JOSRATR_CANCEL_STATES', 'label' => $this->l('Pedido anulado o devuelto'),
-                        'desc' => $this->l('Al pasar a uno de estos estados se desactiva lo que quede de sus tarjetas.'),
-                        'values' => array('query' => $states, 'id' => 'id_order_state', 'name' => 'name'),
+                        'type' => 'html', 'name' => 'josratr_cancel_states', 'label' => $this->l('Pedido anulado o devuelto'), 'col' => 9,
+                        'html_content' => $this->stateBoxes('JOSRATR_CANCEL_STATES', $states, $this->l('Al pasar a uno de estos estados se desactiva lo que quede de sus tarjetas.')),
                     ),
                 ),
                 'submit' => array('title' => $this->l('Guardar'), 'name' => 'submitJosratrSettings'),
@@ -704,20 +714,33 @@ class JosratrAdmin
 
         $helper = $this->helperForm('submitJosratrSettings', 'settings');
         $values = array();
-        foreach (array('JOSRATR_AMOUNTS', 'JOSRATR_FREE_ENABLED', 'JOSRATR_FREE_MIN', 'JOSRATR_FREE_MAX', 'JOSRATR_EXTRA_PRODUCTS', 'JOSRATR_ID_TAX_RULES_GROUP', 'JOSRATR_EXPIRY_MONTHS', 'JOSRATR_CUMULABLE', 'JOSRATR_ALLOW_DISCOUNTS', 'JOSRATR_MSG_MAXLEN', 'JOSRATR_ALLOW_SCHEDULE') as $key) {
+        foreach (array('JOSRATR_AMOUNTS', 'JOSRATR_FREE_ENABLED', 'JOSRATR_FREE_MIN', 'JOSRATR_FREE_MAX', 'JOSRATR_EXTRA_PRODUCTS', 'JOSRATR_ID_TAX_RULES_GROUP', 'JOSRATR_EXPIRY_MONTHS', 'JOSRATR_CUMULABLE', 'JOSRATR_ALLOW_DISCOUNTS', 'JOSRATR_MSG_MAXLEN', 'JOSRATR_ALLOW_SCHEDULE', 'JOSRATR_ACCENT') as $key) {
             $values[$key] = Tools::getValue($key, Configuration::get($key));
         }
-        $paid = $this->module->getStateList('JOSRATR_PAID_STATES');
-        $cancel = $this->module->getStateList('JOSRATR_CANCEL_STATES');
-        foreach ($states as $state) {
-            $id = (int) $state['id_order_state'];
-            $values['JOSRATR_PAID_STATES_' . $id] = Tools::isSubmit('submitJosratrSettings') ? (bool) Tools::getValue('JOSRATR_PAID_STATES_' . $id) : in_array($id, $paid, true);
-            $values['JOSRATR_CANCEL_STATES_' . $id] = Tools::isSubmit('submitJosratrSettings') ? (bool) Tools::getValue('JOSRATR_CANCEL_STATES_' . $id) : in_array($id, $cancel, true);
-        }
         $values['josratr_cron'] = '';
+        $values['josratr_paid_states'] = '';
+        $values['josratr_cancel_states'] = '';
         $helper->fields_value = $values;
 
         return $helper->generateForm($fields);
+    }
+
+    /**
+     * Grupo de casillas de estados pintado a mano (el tipo checkbox de HelperForm es para un solo
+     * sí/no). Va dentro del formulario de ajustes, con los mismos nombres que lee postedStates().
+     */
+    protected function stateBoxes($key, array $states, $help)
+    {
+        $selected = Tools::isSubmit('submitJosratrSettings') ? $this->postedStates($key) : $this->module->getStateList($key);
+        $html = '';
+        foreach ($states as $state) {
+            $id = (int) $state['id_order_state'];
+            $html .= '<div class="checkbox"><label><input type="checkbox" name="' . $key . '_' . $id . '" value="1"'
+                . (in_array($id, $selected, true) ? ' checked="checked"' : '') . '> '
+                . Tools::safeOutput($state['name']) . '</label></div>';
+        }
+
+        return $html . '<p class="help-block">' . Tools::safeOutput($help) . '</p>';
     }
 
     protected function productUrl($idProduct)

@@ -21,7 +21,7 @@
       <p>{l s='Código' mod='josratarjetaregalo'}: <strong>{$josratr_result.code|escape:'html':'UTF-8'}</strong></p>
       <p class="h3">{l s='Saldo' mod='josratarjetaregalo'}: {$josratr_result.balance|escape:'html':'UTF-8'}</p>
       <p>{l s='Importe inicial' mod='josratarjetaregalo'}: {$josratr_result.amount|escape:'html':'UTF-8'} · {l s='Estado' mod='josratarjetaregalo'}: {$josratr_result.state_txt|escape:'html':'UTF-8'}</p>
-      {if $josratr_result.expire}<p>{l s='Válida hasta el %s' sprintf=[$josratr_result.expire] mod='josratarjetaregalo'}</p>{/if}
+      {if $josratr_result.expire}<p>{l s='Válida hasta el' mod='josratarjetaregalo'} {$josratr_result.expire|escape:'html':'UTF-8'}</p>{/if}
       {if $josratr_result.state == 'active'}
         <p class="text-muted">{l s='Para usarla, escribe el código en el carrito, en el apartado de códigos de descuento.' mod='josratarjetaregalo'}</p>
       {/if}

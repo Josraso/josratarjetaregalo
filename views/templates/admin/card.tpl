@@ -49,7 +49,7 @@
         <div class="form-group"><label class="control-label col-lg-4">{l s='Nombre' mod='josratarjetaregalo'}</label><div class="col-lg-8"><input type="text" name="recipient_name" class="form-control" value="{$josratr_card.recipient_name|escape:'html':'UTF-8'}"></div></div>
         <div class="form-group"><label class="control-label col-lg-4">{l s='Email' mod='josratarjetaregalo'}</label><div class="col-lg-8"><input type="email" name="recipient_email" class="form-control" value="{$josratr_card.recipient_email|escape:'html':'UTF-8'}" required></div></div>
         <div class="form-group"><label class="control-label col-lg-4">{l s='Programar para el' mod='josratarjetaregalo'}</label><div class="col-lg-8"><input type="date" name="send_date" class="form-control" min="{$josratr_today|escape:'html':'UTF-8'}"><p class="help-block">{l s='Opcional. Vacío: no se envía hasta que pulses "Enviar al destinatario".' mod='josratarjetaregalo'}</p></div></div>
-        <div class="panel-footer"><button type="submit" class="btn btn-default pull-right"><i class="process-icon-save"></i> {l s='Guardar' mod='josratarjetaregalo'}</button></div>
+        <div class="panel-footer"><button type="submit" class="btn btn-primary pull-right"><i class="icon-save"></i> {l s='Guardar' mod='josratarjetaregalo'}</button></div>
       </div>
     </form>
   </div>
@@ -59,7 +59,7 @@
       <div class="panel">
         <div class="panel-heading"><i class="icon-calendar"></i> {l s='Caducidad' mod='josratarjetaregalo'}</div>
         <div class="form-group"><label class="control-label col-lg-4">{l s='Caduca el' mod='josratarjetaregalo'}</label><div class="col-lg-8"><input type="date" name="date_expire" class="form-control" value="{$josratr_expire_value|escape:'html':'UTF-8'}" required></div></div>
-        <div class="panel-footer"><button type="submit" class="btn btn-default pull-right"><i class="process-icon-save"></i> {l s='Guardar' mod='josratarjetaregalo'}</button></div>
+        <div class="panel-footer"><button type="submit" class="btn btn-primary pull-right"><i class="icon-save"></i> {l s='Guardar' mod='josratarjetaregalo'}</button></div>
       </div>
     </form>
 

@@ -426,6 +426,10 @@ class JosratrGiftCard
                 $amount = (float) $detail['unit_price_tax_incl'];
             }
             $amount = round($amount, 2);
+            if ($amount <= 0) {
+                PrestaShopLogger::addLog('josratarjetaregalo: pedido ' . (int) $order->id . ': la línea del producto ' . (int) $detail['product_id'] . ' no tiene importe (se añadió al carrito sin los datos de la tarjeta), no se crea tarjeta.', 3, null, 'Order', (int) $order->id, true);
+                continue;
+            }
 
             for ($unit = 1; $unit <= $qty; ++$unit) {
                 $existing = Db::getInstance()->getRow(
