@@ -1,5 +1,13 @@
 # Cambios
 
+## 1.2.1 — 2026-12-08
+
+- Probado en un PrestaShop 8.2 limpio: ficha, carrito (importe fijo y libre), descuento de grupo, pedido pagado, tarjeta, vale, emails y PDF.
+- Arreglado: PrestaShop avisaba de que faltaban los datos pero metía igualmente la tarjeta en el carrito si se usaba el botón del tema o el de los listados. Ahora esa línea se quita al momento.
+- Arreglado: al reiniciar o reinstalar el módulo se creaban otra vez los productos de tarjeta. Ahora se reutilizan los que ya había, y las copias que sobran se desactivan.
+- Arreglado: la pestaña de ajustes salía descolocada.
+- Ficha: los títulos de los campos salen alineados a la izquierda en todos los temas.
+
 ## 1.2.0 — 2026-12-08
 
 - Ficha de la tarjeta rehecha: pasos numerados (importe, cómo se entrega, para quién, mensaje y diseño), botones grandes para elegir, vista previa de la tarjeta con el importe y un resumen de lo elegido, y el botón «Añadir al carrito» con la cantidad al final del bloque. Va debajo del precio, en el sitio de las combinaciones.

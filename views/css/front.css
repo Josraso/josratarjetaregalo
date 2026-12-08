@@ -35,7 +35,7 @@
 
 .jtr-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 10px; }
 .jtr-fields--1 { grid-template-columns: 1fr; }
-.jtr-field { display: flex; flex-direction: column; gap: 4px; margin: 0; font-size: 13px; color: var(--jtr-muted); font-weight: normal; }
+.jtr-field { display: flex; flex-direction: column; gap: 4px; margin: 0; font-size: 13px; color: var(--jtr-muted); font-weight: normal; text-align: left !important; width: 100%; padding: 0; }
 .jtr-field input, .jtr-field textarea, .jtr-amount input, .jtr-when input {
   width: 100%; padding: 9px 10px; border: 1px solid var(--jtr-line); border-radius: 8px; background: #fff; color: #222; font: inherit; font-size: 15px;
 }

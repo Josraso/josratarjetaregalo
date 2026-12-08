@@ -631,7 +631,7 @@ class JosratrAdmin
                 'legend' => array('title' => $this->l('Importes'), 'icon' => 'icon-eur'),
                 'input' => array(
                     array(
-                        'type' => 'text', 'name' => 'JOSRATR_AMOUNTS', 'label' => $this->l('Importes fijos'), 'col' => 9,
+                        'type' => 'text', 'name' => 'JOSRATR_AMOUNTS', 'label' => $this->l('Importes fijos'),
                         'desc' => $this->l('Separados por comas, por ejemplo 50,100,150. Se crea un producto por importe en la categoría "Tarjetas regalo"; si quitas uno, su producto se desactiva (no se borra).')
                             . ($products ? '<br>' . $this->l('Productos actuales:') . ' ' . implode(', ', $products) : ''),
                     ),
@@ -643,7 +643,7 @@ class JosratrAdmin
                     array('type' => 'text', 'name' => 'JOSRATR_FREE_MIN', 'label' => $this->l('Importe libre: mínimo'), 'suffix' => $this->context->currency->sign, 'class' => 'fixed-width-sm'),
                     array('type' => 'text', 'name' => 'JOSRATR_FREE_MAX', 'label' => $this->l('Importe libre: máximo'), 'suffix' => $this->context->currency->sign, 'class' => 'fixed-width-sm'),
                     array(
-                        'type' => 'text', 'name' => 'JOSRATR_EXTRA_PRODUCTS', 'label' => $this->l('Otros productos que son tarjeta regalo'), 'col' => 9,
+                        'type' => 'text', 'name' => 'JOSRATR_EXTRA_PRODUCTS', 'label' => $this->l('Otros productos que son tarjeta regalo'),
                         'desc' => $this->l('IDs separados por comas. Por si prefieres montar tú un producto con combinaciones (una por importe): el importe de la tarjeta será lo que se pague por cada unidad.'),
                     ),
                     array(
@@ -685,7 +685,7 @@ class JosratrAdmin
                         'values' => $this->switchValues('schedule'),
                     ),
                     array(
-                        'type' => 'html', 'name' => 'josratr_cron', 'label' => $this->l('Envío programado'), 'col' => 9,
+                        'type' => 'html', 'name' => 'josratr_cron', 'label' => $this->l('Envío programado'),
                         'html_content' => '<p class="form-control-static">' . $this->l('Para que salgan a su hora, crea en Plesk (Tareas programadas, tipo "Recuperar una URL") una tarea que abra esta dirección cada 15 minutos:') . '</p>'
                             . '<input type="text" class="form-control" readonly value="' . Tools::safeOutput($this->module->getCronUrl()) . '" onclick="this.select()">'
                             . '<p class="form-control-static">' . $this->l('O, si la tarea es de tipo "Ejecutar un comando", una de estas:') . '</p>'
@@ -700,11 +700,11 @@ class JosratrAdmin
                 'legend' => array('title' => $this->l('Estados de pedido'), 'icon' => 'icon-time'),
                 'input' => array(
                     array(
-                        'type' => 'html', 'name' => 'josratr_paid_states', 'label' => $this->l('Pedido pagado'), 'col' => 9,
+                        'type' => 'html', 'name' => 'josratr_paid_states', 'label' => $this->l('Pedido pagado'),
                         'html_content' => $this->stateBoxes('JOSRATR_PAID_STATES', $states, $this->l('Al pasar a uno de estos estados se crean las tarjetas y se envían.')),
                     ),
                     array(
-                        'type' => 'html', 'name' => 'josratr_cancel_states', 'label' => $this->l('Pedido anulado o devuelto'), 'col' => 9,
+                        'type' => 'html', 'name' => 'josratr_cancel_states', 'label' => $this->l('Pedido anulado o devuelto'),
                         'html_content' => $this->stateBoxes('JOSRATR_CANCEL_STATES', $states, $this->l('Al pasar a uno de estos estados se desactiva lo que quede de sus tarjetas.')),
                     ),
                 ),

@@ -46,7 +46,7 @@ class Josratarjetaregalo extends Module
     {
         $this->name = 'josratarjetaregalo';
         $this->tab = 'pricing_promotion';
-        $this->version = '1.2.0';
+        $this->version = '1.2.1';
         $this->author = 'josra';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -80,6 +80,7 @@ class Josratarjetaregalo extends Module
             'actionValidateOrder',
             'actionObjectCartRuleAddAfter',
             'actionPresentCart',
+            'actionCartSave',
             'displayCustomerAccount',
         );
         if (version_compare(_PS_VERSION_, '9.0.0', '>=')) {
@@ -431,6 +432,10 @@ class Josratarjetaregalo extends Module
         foreach ($wanted as $key => $amount) {
             $idProduct = isset($map[$key]) ? (int) $map[$key] : 0;
             if (!$idProduct || !Validate::isLoadedObject(new Product($idProduct))) {
+                // Si el módulo se reinstaló, se reutiliza el producto que ya había
+                $idProduct = $this->findGiftProduct('JOSRATR-' . $key);
+            }
+            if (!$idProduct) {
                 $idProduct = $this->createGiftProduct(
                     sprintf($this->l('Tarjeta regalo %s'), $this->plainAmount($amount)),
                     $amount,
@@ -441,8 +446,10 @@ class Josratarjetaregalo extends Module
                 if (!$idProduct) {
                     return sprintf($this->l('No se ha podido crear el producto de la tarjeta de %s.'), JosratrGiftCard::price($amount));
                 }
-                $map[$key] = $idProduct;
             }
+            $map[$key] = $idProduct;
+            // Se guarda en el momento: si algo falla después, no se crea otro igual al reintentar
+            Configuration::updateValue('JOSRATR_PRODUCTS', json_encode($map));
             $this->updateGiftProduct($idProduct, $amount, $idTax, $rate, true);
         }
         foreach ($map as $key => $idProduct) {
@@ -456,12 +463,15 @@ class Josratarjetaregalo extends Module
         $idFree = $this->getFreeProductId();
         if (Configuration::get('JOSRATR_FREE_ENABLED')) {
             if (!$idFree || !Validate::isLoadedObject(new Product($idFree))) {
+                $idFree = $this->findGiftProduct('JOSRATR-LIBRE');
+            }
+            if (!$idFree) {
                 $idFree = $this->createGiftProduct($this->l('Tarjeta regalo (importe a elegir)'), 0, $idCategory, 'JOSRATR-LIBRE', 'tarjeta-regalo-importe-libre');
                 if (!$idFree) {
                     return $this->l('No se ha podido crear el producto de la tarjeta de importe libre.');
                 }
-                Configuration::updateValue('JOSRATR_FREE_PRODUCT', $idFree);
             }
+            Configuration::updateValue('JOSRATR_FREE_PRODUCT', $idFree);
             $this->updateGiftProduct($idFree, 0, $idTax, $rate, true);
         } elseif ($idFree) {
             $this->setProductActive($idFree, false);
@@ -474,6 +484,15 @@ class Josratarjetaregalo extends Module
             }
         }
         $this->releaseCustomizationFields();
+
+        // Copias de una instalación anterior que ya no usa el módulo: desactivadas, para que no
+        // se vendan sin la ficha de la tarjeta
+        $inUse = $this->getGiftProductIds(false);
+        Db::getInstance()->execute(
+            'UPDATE `' . _DB_PREFIX_ . 'product` p INNER JOIN `' . _DB_PREFIX_ . 'product_shop` ps ON ps.`id_product` = p.`id_product`
+            SET p.`active` = 0, ps.`active` = 0
+            WHERE p.`reference` LIKE \'JOSRATR-%\'' . ($inUse ? ' AND p.`id_product` NOT IN (' . implode(',', array_map('intval', $inUse)) . ')' : '')
+        );
 
         $this->applyDiscountPolicy();
 
@@ -667,6 +686,14 @@ class Josratarjetaregalo extends Module
         Configuration::updateValue('JOSRATR_ID_CATEGORY', (int) $category->id);
 
         return (int) $category->id;
+    }
+
+    /** Producto de tarjeta que ya existía (por su referencia), por ejemplo de una instalación anterior */
+    protected function findGiftProduct($reference)
+    {
+        return (int) Db::getInstance()->getValue(
+            'SELECT `id_product` FROM `' . _DB_PREFIX_ . 'product` WHERE `reference` = \'' . pSQL($reference) . '\' ORDER BY `id_product` ASC'
+        );
     }
 
     protected function createGiftProduct($name, $amount, $idCategory, $reference, $linkRewrite)
@@ -1021,6 +1048,34 @@ class Josratarjetaregalo extends Module
         return (bool) Db::getInstance()->getValue(
             'SELECT 1 FROM `' . _DB_PREFIX_ . 'cart_product` WHERE `id_cart` = ' . (int) $cart->id . ' AND `id_product` IN (' . implode(',', array_map('intval', $ids)) . ')'
         );
+    }
+
+    /**
+     * Una tarjeta solo entra al carrito con sus datos (desde la ficha del módulo). PrestaShop
+     * avisa de que falta la personalización, pero aun así añade el producto si se usa el botón
+     * del tema o el de los listados: esas líneas sin datos se quitan aquí.
+     */
+    public function hookActionCartSave($params)
+    {
+        static $busy = false;
+        $cart = isset($params['cart']) ? $params['cart'] : $this->context->cart;
+        if ($busy || !Validate::isLoadedObject($cart)) {
+            return;
+        }
+        $ids = $this->getGiftProductIds();
+        if (!$ids) {
+            return;
+        }
+        $busy = true;
+        $where = '`id_cart` = ' . (int) $cart->id . ' AND `id_product` IN (' . implode(',', array_map('intval', $ids)) . ')
+            AND (`id_customization` = 0 OR `id_customization` NOT IN (SELECT `id_customization` FROM `' . _DB_PREFIX_ . 'josratr_custom`))';
+        if (Db::getInstance()->getValue('SELECT 1 FROM `' . _DB_PREFIX_ . 'cart_product` WHERE ' . $where)) {
+            Db::getInstance()->delete('cart_product', $where);
+            if (method_exists('Cart', 'resetStaticCache')) {
+                Cart::resetStaticCache();
+            }
+        }
+        $busy = false;
     }
 
     public function hookActionPresentCart($params)
