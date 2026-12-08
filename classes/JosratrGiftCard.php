@@ -325,12 +325,112 @@ class JosratrGiftCard
             return;
         }
         $base = $m[1];
-        $card = Db::getInstance()->getRow('SELECT `id_card` FROM `' . _DB_PREFIX_ . 'josratr_card` WHERE `code` = \'' . pSQL($base) . '\'');
+        $card = Db::getInstance()->getRow('SELECT `id_card`, `id_cart_rule_current` FROM `' . _DB_PREFIX_ . 'josratr_card` WHERE `code` = \'' . pSQL($base) . '\'');
         if (!$card) {
             return;
         }
+        if ($rule->free_shipping) {
+            self::fixRemainingWithShipping($rule, (int) $card['id_card']);
+        }
         Db::getInstance()->insert('josratr_rule', array('id_cart_rule' => (int) $rule->id, 'id_card' => (int) $card['id_card']), false, true, Db::INSERT_IGNORE);
         self::update((int) $card['id_card'], array('id_cart_rule_current' => (int) $rule->id));
+    }
+
+    /**
+     * Tarjeta que paga los portes: al gastarla en parte, PrestaShop calcula el resto restando lo
+     * usado (que ya incluye los portes) y luego vuelve a restar los portes. Aquí se deja el resto
+     * bien (lo que tenía menos lo gastado en este pedido) antes de que PrestaShop lo guarde en el
+     * email del vale nuevo; el vale nuevo no paga portes hasta que el carrito vuelva a decidirlo.
+     */
+    protected static function fixRemainingWithShipping(CartRule $rule, $idCard)
+    {
+        $cart = Context::getContext()->cart;
+        if (!Validate::isLoadedObject($cart)) {
+            return;
+        }
+        // El vale de esta tarjeta que se ha usado en el carrito
+        $idParent = (int) Db::getInstance()->getValue(
+            'SELECT ccr.`id_cart_rule` FROM `' . _DB_PREFIX_ . 'cart_cart_rule` ccr
+            INNER JOIN `' . _DB_PREFIX_ . 'josratr_rule` r ON r.`id_cart_rule` = ccr.`id_cart_rule`
+            WHERE ccr.`id_cart` = ' . (int) $cart->id . ' AND r.`id_card` = ' . (int) $idCard . ' AND ccr.`id_cart_rule` != ' . (int) $rule->id
+        );
+        if (!$idParent) {
+            return;
+        }
+        $parent = new CartRule((int) $idParent);
+        $idOrder = (int) Order::getIdByCartId((int) $cart->id);
+        if (!Validate::isLoadedObject($parent) || !$idOrder) {
+            return;
+        }
+        // Con la tarjeta como único vale del pedido, lo gastado es el descuento del pedido. Si hay
+        // más vales, se corrige al terminar el pedido (registerUsage) con lo que guarda PrestaShop.
+        $inCart = (int) Db::getInstance()->getValue('SELECT COUNT(*) FROM `' . _DB_PREFIX_ . 'cart_cart_rule` WHERE `id_cart` = ' . (int) $cart->id);
+        if ($inCart !== 1) {
+            return;
+        }
+        $order = new Order($idOrder);
+        $used = (float) ($parent->reduction_tax ? $order->total_discounts_tax_incl : $order->total_discounts_tax_excl);
+        $remaining = Tools::ps_round((float) $parent->reduction_amount - $used, 2);
+        if ($remaining > 0 && abs($remaining - (float) $rule->reduction_amount) >= 0.01) {
+            $rule->reduction_amount = $remaining;
+            Db::getInstance()->update('cart_rule', array('reduction_amount' => $remaining), '`id_cart_rule` = ' . (int) $rule->id);
+        }
+        // En la base de datos el vale nuevo queda sin portes (se decide en cada carrito). El objeto
+        // no se toca: PrestaShop lo usa justo después para apuntar lo gastado con los portes.
+        Db::getInstance()->update('cart_rule', array('free_shipping' => 0), '`id_cart_rule` = ' . (int) $rule->id);
+    }
+
+    /**
+     * Portes pagados con la tarjeta (ajuste «La tarjeta paga los portes»). PrestaShop no deja que
+     * un vale de importe pague los portes; solo puede ponerlos gratis. Así que el vale de la
+     * tarjeta lleva «portes gratis» solo cuando su saldo llega para todo (productos + portes):
+     * entonces paga los portes y PrestaShop los descuenta del saldo. Si no llega, el cliente paga
+     * los portes y la tarjeta se gasta en los productos.
+     *
+     * @return bool si ha cambiado algo (para volver a calcular el carrito)
+     */
+    public static function syncShipping($cart)
+    {
+        if (!Validate::isLoadedObject($cart)) {
+            return false;
+        }
+        $rules = Db::getInstance()->executeS(
+            'SELECT cr.`id_cart_rule`, cr.`reduction_amount`, cr.`free_shipping`
+            FROM `' . _DB_PREFIX_ . 'cart_cart_rule` ccr
+            INNER JOIN `' . _DB_PREFIX_ . 'josratr_rule` r ON r.`id_cart_rule` = ccr.`id_cart_rule`
+            INNER JOIN `' . _DB_PREFIX_ . 'cart_rule` cr ON cr.`id_cart_rule` = ccr.`id_cart_rule`
+            WHERE ccr.`id_cart` = ' . (int) $cart->id . '
+            ORDER BY cr.`reduction_amount` DESC'
+        );
+        if (!$rules) {
+            return false;
+        }
+        $pay = false;
+        if (Configuration::get('JOSRATR_SHIPPING_INCLUDED') && !$cart->isVirtualCart()) {
+            $shipping = (float) $cart->getOrderTotal(true, Cart::ONLY_SHIPPING);
+            $products = (float) $cart->getOrderTotal(true, Cart::ONLY_PRODUCTS);
+            $balance = 0.0;
+            foreach ($rules as $row) {
+                $balance += (float) $row['reduction_amount'];
+            }
+            $pay = $shipping > 0 && $balance + 0.001 >= $products + $shipping;
+        }
+        $changed = false;
+        foreach ($rules as $i => $row) {
+            // Solo una tarjeta (la de más saldo) se encarga de los portes
+            $want = $pay && $i === 0 ? 1 : 0;
+            if ((int) $row['free_shipping'] !== $want) {
+                Db::getInstance()->update('cart_rule', array('free_shipping' => $want), '`id_cart_rule` = ' . (int) $row['id_cart_rule']);
+                $changed = true;
+            }
+        }
+        if ($changed) {
+            Cache::clean('Cart::getCartRules_' . (int) $cart->id . '-*');
+            Cache::clean('CartRule::*');
+            Cart::resetStaticCache();
+        }
+
+        return $changed;
     }
 
     /**
@@ -339,7 +439,7 @@ class JosratrGiftCard
     public static function registerUsage(Order $order)
     {
         $rows = Db::getInstance()->executeS(
-            'SELECT ocr.`id_cart_rule`, ocr.`value`, r.`id_card`
+            'SELECT ocr.`id_cart_rule`, ocr.`value`, ocr.`free_shipping`, r.`id_card`
             FROM `' . _DB_PREFIX_ . 'order_cart_rule` ocr
             INNER JOIN `' . _DB_PREFIX_ . 'josratr_rule` r ON r.`id_cart_rule` = ocr.`id_cart_rule`
             WHERE ocr.`id_order` = ' . (int) $order->id
@@ -351,6 +451,9 @@ class JosratrGiftCard
             if ($exists) {
                 continue;
             }
+            if (!empty($row['free_shipping'])) {
+                self::fixRemainingAfterOrder((int) $row['id_card'], (int) $row['id_cart_rule'], (float) $row['value']);
+            }
             Db::getInstance()->insert('josratr_usage', array(
                 'id_card' => (int) $row['id_card'],
                 'id_order' => (int) $order->id,
@@ -358,6 +461,22 @@ class JosratrGiftCard
                 'amount' => (float) $row['value'],
                 'date_add' => date('Y-m-d H:i:s'),
             ));
+        }
+    }
+
+    /** Resto bien calculado de una tarjeta que ha pagado portes (ver fixRemainingWithShipping) */
+    protected static function fixRemainingAfterOrder($idCard, $idParent, $used)
+    {
+        $parent = new CartRule((int) $idParent);
+        $idClone = (int) Db::getInstance()->getValue(
+            'SELECT MAX(`id_cart_rule`) FROM `' . _DB_PREFIX_ . 'josratr_rule` WHERE `id_card` = ' . (int) $idCard . ' AND `id_cart_rule` > ' . (int) $idParent
+        );
+        if (!Validate::isLoadedObject($parent) || !$idClone) {
+            return;
+        }
+        $remaining = Tools::ps_round((float) $parent->reduction_amount - $used, 2);
+        if ($remaining > 0) {
+            Db::getInstance()->update('cart_rule', array('reduction_amount' => $remaining, 'free_shipping' => 0), '`id_cart_rule` = ' . (int) $idClone);
         }
     }
 

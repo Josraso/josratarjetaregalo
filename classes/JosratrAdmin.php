@@ -142,6 +142,7 @@ class JosratrAdmin
         Configuration::updateValue('JOSRATR_ID_TAX_RULES_GROUP', $idTax);
         Configuration::updateValue('JOSRATR_EXPIRY_MONTHS', $months);
         Configuration::updateValue('JOSRATR_CUMULABLE', (int) Tools::getValue('JOSRATR_CUMULABLE'));
+        Configuration::updateValue('JOSRATR_SHIPPING_INCLUDED', (int) Tools::getValue('JOSRATR_SHIPPING_INCLUDED'));
         Configuration::updateValue('JOSRATR_ALLOW_DISCOUNTS', (int) Tools::getValue('JOSRATR_ALLOW_DISCOUNTS'));
         Configuration::updateValue('JOSRATR_MSG_MAXLEN', $maxlen);
         Configuration::updateValue('JOSRATR_ACCENT', $accent);
@@ -668,6 +669,11 @@ class JosratrAdmin
                         'desc' => $this->l('Si lo desactivas, en un pedido con tarjeta regalo no se puede usar ningún otro código (tampoco una segunda tarjeta). Se aplica también a las ya vendidas.'),
                         'values' => $this->switchValues('cumulable'),
                     ),
+                    array(
+                        'type' => 'switch', 'name' => 'JOSRATR_SHIPPING_INCLUDED', 'label' => $this->l('La tarjeta paga los portes'), 'is_bool' => true,
+                        'desc' => $this->l('Si está en Sí y el saldo de la tarjeta llega para todo el pedido (productos y portes), los portes también se pagan con la tarjeta y se descuentan de su saldo. Si el saldo no llega para todo, la tarjeta paga los productos y el cliente paga los portes. Si está en No, los portes los paga siempre el cliente. Vale también para las tarjetas ya vendidas.'),
+                        'values' => $this->switchValues('shipping'),
+                    ),
                 ),
                 'submit' => array('title' => $this->l('Guardar'), 'name' => 'submitJosratrSettings'),
             )),
@@ -714,7 +720,7 @@ class JosratrAdmin
 
         $helper = $this->helperForm('submitJosratrSettings', 'settings');
         $values = array();
-        foreach (array('JOSRATR_AMOUNTS', 'JOSRATR_FREE_ENABLED', 'JOSRATR_FREE_MIN', 'JOSRATR_FREE_MAX', 'JOSRATR_EXTRA_PRODUCTS', 'JOSRATR_ID_TAX_RULES_GROUP', 'JOSRATR_EXPIRY_MONTHS', 'JOSRATR_CUMULABLE', 'JOSRATR_ALLOW_DISCOUNTS', 'JOSRATR_MSG_MAXLEN', 'JOSRATR_ALLOW_SCHEDULE', 'JOSRATR_ACCENT') as $key) {
+        foreach (array('JOSRATR_AMOUNTS', 'JOSRATR_FREE_ENABLED', 'JOSRATR_FREE_MIN', 'JOSRATR_FREE_MAX', 'JOSRATR_EXTRA_PRODUCTS', 'JOSRATR_ID_TAX_RULES_GROUP', 'JOSRATR_EXPIRY_MONTHS', 'JOSRATR_CUMULABLE', 'JOSRATR_ALLOW_DISCOUNTS', 'JOSRATR_MSG_MAXLEN', 'JOSRATR_ALLOW_SCHEDULE', 'JOSRATR_ACCENT', 'JOSRATR_SHIPPING_INCLUDED') as $key) {
             $values[$key] = Tools::getValue($key, Configuration::get($key));
         }
         $values['josratr_cron'] = '';

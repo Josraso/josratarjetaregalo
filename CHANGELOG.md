@@ -1,5 +1,10 @@
 # Cambios
 
+## 1.3.0 — 2026-12-08
+
+- Nuevo ajuste «La tarjeta paga los portes» (en Uso de la tarjeta, apagado por defecto). Con él activado, si el saldo de la tarjeta llega para todo el pedido, los portes también se pagan con la tarjeta y se descuentan de su saldo. Si no llega, la tarjeta paga los productos y el cliente paga los portes. Apagado, los portes los paga siempre el cliente. Vale también para las tarjetas ya vendidas.
+- Al pagar los portes con una tarjeta y gastarla en parte, el saldo que queda es el correcto: PrestaShop restaba los portes dos veces, y también salía mal en el email del vale nuevo.
+
 ## 1.2.3 — 2026-12-08
 
 - PDF: arreglado que en algunos visores se montaran las líneas del texto «Cómo se usa» y del mensaje.

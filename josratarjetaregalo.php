@@ -40,13 +40,14 @@ class Josratarjetaregalo extends Module
         'JOSRATR_DEFAULT_DESIGN' => 'generico',
         'JOSRATR_ALLOW_DISCOUNTS' => 0,
         'JOSRATR_ACCENT' => '#8e1b22',
+        'JOSRATR_SHIPPING_INCLUDED' => 0,
     );
 
     public function __construct()
     {
         $this->name = 'josratarjetaregalo';
         $this->tab = 'pricing_promotion';
-        $this->version = '1.2.3';
+        $this->version = '1.3.0';
         $this->author = 'josra';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -1075,16 +1076,22 @@ class Josratarjetaregalo extends Module
                 Cart::resetStaticCache();
             }
         }
+        JosratrGiftCard::syncShipping($cart);
         $busy = false;
     }
 
     public function hookActionPresentCart($params)
     {
         $cart = $this->context->cart;
-        if (!isset($params['presentedCart']) || !$this->cleanCart($cart)) {
+        if (!isset($params['presentedCart'])) {
             return;
         }
-        // Se vuelve a presentar el carrito ya sin el código
+        $removed = $this->cleanCart($cart);
+        $shipping = JosratrGiftCard::syncShipping($cart);
+        if (!$removed && !$shipping) {
+            return;
+        }
+        // Se vuelve a presentar el carrito ya sin el código o con los portes de la tarjeta al día
         if (class_exists('PrestaShop\PrestaShop\Adapter\Presenter\Cart\CartPresenter')) {
             $presenter = new PrestaShop\PrestaShop\Adapter\Presenter\Cart\CartPresenter();
             $params['presentedCart'] = $presenter->present($cart);
