@@ -1,5 +1,10 @@
 # Cambios
 
+## 1.1.1 — 2026-12-08
+
+- La ficha de la tarjeta lleva su propio botón «Añadir al carrito» al final del bloque, con la cantidad al lado. El botón del tema se oculta en esa ficha; si se pulsa otro botón de añadir (barra fija del tema), también pide los datos de la tarjeta.
+- Arriba del bloque se muestra el valor de la tarjeta (por ejemplo «Valor: 50,00 €»), aunque el tema enseñe el precio sin IVA a los clientes profesionales.
+
 ## 1.1.0 — 2026-12-08
 
 - Nuevo ajuste «Aplicar descuentos a las tarjetas», desactivado por defecto: una tarjeta de 50 € cuesta 50 € a todos los clientes, también a los grupos con descuento (profesionales…), sin reglas de catálogo ni precios específicos. Los cupones del carrito no dependen de esto.

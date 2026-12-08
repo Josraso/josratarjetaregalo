@@ -7,9 +7,11 @@
      data-url="{$josratr.ajax_url|escape:'html':'UTF-8'}"
      data-token="{$josratr.token|escape:'html':'UTF-8'}"
      data-free="{if $josratr.free}1{else}0{/if}"
-     data-error-generic="{l s='No se ha podido añadir la tarjeta. Inténtalo de nuevo.' mod='josratarjetaregalo'}">
+     data-error-generic="{l s='No se ha podido añadir la tarjeta. Inténtalo de nuevo.' mod='josratarjetaregalo'}"
+     data-error-name="{l s='Escribe el nombre de la persona que recibe la tarjeta.' mod='josratarjetaregalo'}"
+     data-error-email="{l s='Escribe un email válido para enviarle la tarjeta.' mod='josratarjetaregalo'}">
 
-  <p class="josratr-title">{l s='Personaliza tu tarjeta' mod='josratarjetaregalo'}</p>
+  <p class="josratr-title">{l s='Personaliza tu tarjeta' mod='josratarjetaregalo'}{if $josratr.value_txt} <span class="josratr-value">{l s='Valor: %s' sprintf=[$josratr.value_txt] mod='josratarjetaregalo'}</span>{/if}</p>
 
   {if $josratr.free}
     <div class="josratr-field josratr-amount">
@@ -74,5 +76,13 @@
   </div>
 
   <div class="josratr-error alert alert-danger" role="alert" style="display:none"></div>
-  <p class="josratr-next">{l s='Cuando lo tengas, pulsa «Añadir al carrito». Válida %d meses; si no se gasta entera, el resto queda para otra compra.' sprintf=[$josratr.expiry_months] mod='josratarjetaregalo'}</p>
+
+  <div class="josratr-buy">
+    <input type="number" id="josratr-qty" class="form-control" value="1" min="1" max="20" aria-label="{l s='Cantidad' mod='josratarjetaregalo'}">
+    <button type="button" id="josratr-add" class="btn btn-primary">
+      <i class="material-icons shopping-cart" aria-hidden="true">&#xE547;</i>
+      {l s='Añadir al carrito' mod='josratarjetaregalo'}
+    </button>
+  </div>
+  <p class="josratr-next">{l s='Válida %d meses. Si no se gasta entera, el resto queda para otra compra.' sprintf=[$josratr.expiry_months] mod='josratarjetaregalo'}</p>
 </div>

@@ -45,7 +45,7 @@ class Josratarjetaregalo extends Module
     {
         $this->name = 'josratarjetaregalo';
         $this->tab = 'pricing_promotion';
-        $this->version = '1.1.0';
+        $this->version = '1.1.1';
         $this->author = 'josra';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -1023,6 +1023,8 @@ class Josratarjetaregalo extends Module
                 'max_date' => date('Y-m-d', strtotime('+1 year')),
                 'sender_name' => Validate::isLoadedObject($customer) ? $customer->firstname : '',
                 'expiry_months' => (int) Configuration::get('JOSRATR_EXPIRY_MONTHS'),
+                // Valor de la tarjeta, por si el tema enseña el precio sin IVA (grupos profesionales)
+                'value_txt' => $this->getNominalAmount($idProduct) > 0 ? JosratrGiftCard::price($this->getNominalAmount($idProduct)) : '',
             ),
         ));
 

@@ -1,5 +1,7 @@
 /**
- * Tarjetas regalo: personalización en la ficha y botón "Añadir al carrito".
+ * Tarjetas regalo: personalización en la ficha con su propio botón "Añadir al carrito" al final.
+ * El botón del tema se oculta en la ficha de la tarjeta; si algún botón del tema se pulsa igualmente
+ * (barra fija, por ejemplo), se valida y se añade con los datos del bloque.
  * @author josra
  */
 (function () {
@@ -35,6 +37,53 @@
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
+  /** Formulario nativo de la ficha (el que lleva id_product de esta tarjeta) */
+  function productForm() {
+    var b = box();
+    if (!b) {
+      return null;
+    }
+    var forms = document.querySelectorAll('form');
+    for (var i = 0; i < forms.length; i++) {
+      var idField = forms[i].querySelector('input[name="id_product"]');
+      if (idField && String(idField.value) === String(b.getAttribute('data-id-product')) && forms[i].querySelector('[name^="group["], [name="qty"], [data-button-action="add-to-cart"]')) {
+        return forms[i];
+      }
+    }
+    return document.getElementById('add-to-cart-or-refresh');
+  }
+
+  function nativeButtons() {
+    var form = productForm();
+    return form ? form.querySelectorAll('[data-button-action="add-to-cart"], button.add-to-cart') : [];
+  }
+
+  /**
+   * Oculta el botón del tema (con su cantidad) y deja el bloque donde estaba ese botón, para
+   * que el único "Añadir al carrito" visible sea el del final del bloque.
+   */
+  function placeBox() {
+    var all = document.querySelectorAll('.josratr-box');
+    for (var i = 1; i < all.length; i++) {
+      all[i].parentNode.removeChild(all[i]);
+    }
+    var b = box();
+    if (!b) {
+      return;
+    }
+    var buttons = nativeButtons();
+    for (var j = 0; j < buttons.length; j++) {
+      var anchor = buttons[j].closest('.product-add-to-cart') || buttons[j].closest('.add') || buttons[j];
+      if (anchor.contains(b)) {
+        anchor = buttons[j];
+      }
+      anchor.classList.add('josratr-native-hidden');
+      if (j === 0 && anchor.parentNode && anchor.previousElementSibling !== b && !anchor.contains(b)) {
+        anchor.parentNode.insertBefore(b, anchor);
+      }
+    }
+  }
+
   function refreshMode() {
     var b = box();
     if (!b) {
@@ -48,41 +97,9 @@
     }
   }
 
-  /**
-   * Coloca el bloque justo encima del botón "Añadir al carrito" del tema, para que el cliente
-   * rellene los datos y el botón le quede debajo (el hook de PrestaShop lo pinta después).
-   */
-  function placeBox() {
-    // Al cambiar cantidad o combinación algunos temas vuelven a pintar el hook: se queda el
-    // primer bloque (el ya colocado, con lo que el cliente haya escrito) y se quitan los demás
-    var all = document.querySelectorAll('.josratr-box');
-    for (var i = 1; i < all.length; i++) {
-      all[i].parentNode.removeChild(all[i]);
-    }
-    var b = box();
-    if (!b) {
-      return;
-    }
-    var form = productForm(null);
-    var button = form ? form.querySelector('[data-button-action="add-to-cart"], button.add-to-cart') : null;
-    if (!button) {
-      return;
-    }
-    var anchor = button.closest('.product-add-to-cart') || button.closest('.add') || button.parentNode;
-    if (!anchor || !anchor.parentNode || anchor.contains(b)) {
-      return;
-    }
-    if (anchor.previousElementSibling !== b) {
-      anchor.parentNode.insertBefore(b, anchor);
-    }
-  }
-
   function refreshCounter() {
     var b = box();
-    if (!b) {
-      return;
-    }
-    var counter = b.querySelector('.josratr-counter span');
+    var counter = b ? b.querySelector('.josratr-counter span') : null;
     if (counter) {
       counter.textContent = val('josratr-message').length;
     }
@@ -100,28 +117,10 @@
     }
   }
 
-  /** Formulario nativo de la ficha (el que lleva id_product de esta tarjeta) */
-  function productForm(fromEl) {
-    var b = box();
-    var form = fromEl && fromEl.closest ? fromEl.closest('form') : null;
-    if (!form) {
-      form = document.getElementById('add-to-cart-or-refresh');
-    }
-    if (!form || !b) {
-      return null;
-    }
-    var idField = form.querySelector('[name="id_product"]');
-    if (!idField || String(idField.value) !== String(b.getAttribute('data-id-product'))) {
-      return null;
-    }
-    return form;
-  }
-
   function validate(b) {
-    var recipient = checked('josratr_mode') !== 'buyer';
     if (b.getAttribute('data-free') === '1') {
-      var amount = parseFloat(val('josratr-amount').replace(',', '.'));
       var input = document.getElementById('josratr-amount');
+      var amount = parseFloat(val('josratr-amount').replace(',', '.'));
       var min = parseFloat(input.getAttribute('min'));
       var max = parseFloat(input.getAttribute('max'));
       if (!amount || amount < min || amount > max) {
@@ -130,49 +129,50 @@
         return help ? help.textContent : '';
       }
     }
-    if (recipient) {
+    if (checked('josratr_mode') !== 'buyer') {
       if (!val('josratr-recipient-name')) {
         document.getElementById('josratr-recipient-name').focus();
-        return document.querySelector('label[for="josratr-recipient-name"]').textContent;
+        return b.getAttribute('data-error-name');
       }
-      var email = val('josratr-recipient-email');
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val('josratr-recipient-email'))) {
         document.getElementById('josratr-recipient-email').focus();
-        return document.querySelector('label[for="josratr-recipient-email"]').textContent;
+        return b.getAttribute('data-error-email');
       }
     }
     return '';
   }
 
-  function submit(button) {
+  function submit() {
     var b = box();
-    var form = productForm(button);
-    if (!b || !form) {
-      return false;
+    if (!b) {
+      return;
     }
     var problem = validate(b);
     if (problem) {
       showError(problem);
-      return true;
+      return;
     }
     showError('');
+    var button = document.getElementById('josratr-add');
+    var form = productForm();
 
     var data = new URLSearchParams();
     data.append('token', b.getAttribute('data-token'));
     data.append('id_product', b.getAttribute('data-id-product'));
-    var qty = form.querySelector('[name="qty"]');
-    data.append('qty', qty ? qty.value : '1');
-    var groups = form.querySelectorAll('[name^="group["]');
-    for (var i = 0; i < groups.length; i++) {
-      var g = groups[i];
-      if ((g.type === 'radio' || g.type === 'checkbox') && !g.checked) {
-        continue;
+    data.append('qty', val('josratr-qty') || '1');
+    if (form) {
+      var groups = form.querySelectorAll('[name^="group["]');
+      for (var i = 0; i < groups.length; i++) {
+        var g = groups[i];
+        if ((g.type === 'radio' || g.type === 'checkbox') && !g.checked) {
+          continue;
+        }
+        data.append(g.name, g.value);
       }
-      data.append(g.name, g.value);
-    }
-    var ipa = form.querySelector('[name="id_product_attribute"]');
-    if (ipa) {
-      data.append('id_product_attribute', ipa.value);
+      var ipa = form.querySelector('[name="id_product_attribute"]');
+      if (ipa) {
+        data.append('id_product_attribute', ipa.value);
+      }
     }
     data.append('mode', checked('josratr_mode') || 'recipient');
     data.append('recipient_name', val('josratr-recipient-name'));
@@ -221,28 +221,44 @@
       }
       showError(b.getAttribute('data-error-generic'));
     });
-    return true;
   }
 
-  // Se captura el botón nativo antes que el tema, solo en la ficha de esta tarjeta
   document.addEventListener('click', function (e) {
     if (!box() || !e.target || !e.target.closest) {
       return;
     }
-    var button = e.target.closest('[data-button-action="add-to-cart"], button.add-to-cart');
-    if (!button || !productForm(button)) {
+    if (e.target.closest('#josratr-add')) {
+      e.preventDefault();
+      submit();
       return;
+    }
+    // Cualquier otro "Añadir al carrito" de esta ficha (barras fijas del tema, etc.)
+    var button = e.target.closest('[data-button-action="add-to-cart"], button.add-to-cart');
+    if (!button) {
+      return;
+    }
+    var form = button.closest('form');
+    if (form) {
+      var idField = form.querySelector('input[name="id_product"]');
+      if (!idField || String(idField.value) !== String(box().getAttribute('data-id-product'))) {
+        return;
+      }
     }
     e.preventDefault();
     e.stopPropagation();
     if (e.stopImmediatePropagation) {
       e.stopImmediatePropagation();
     }
-    submit(button);
+    submit();
   }, true);
 
   document.addEventListener('submit', function (e) {
-    if (!box() || !e.target || e.target.id !== 'add-to-cart-or-refresh' || !productForm(e.target.querySelector('[name="id_product"]'))) {
+    var b = box();
+    if (!b || !e.target || !e.target.querySelector) {
+      return;
+    }
+    var idField = e.target.querySelector('input[name="id_product"]');
+    if (!idField || String(idField.value) !== String(b.getAttribute('data-id-product'))) {
       return;
     }
     e.preventDefault();
@@ -250,8 +266,14 @@
     if (e.stopImmediatePropagation) {
       e.stopImmediatePropagation();
     }
-    submit(e.target.querySelector('[data-button-action="add-to-cart"]'));
   }, true);
+
+  document.addEventListener('keydown', function (e) {
+    // Intro dentro del bloque no envía el formulario del tema
+    if (e.key === 'Enter' && e.target && e.target.closest && e.target.closest('#josratr-box') && e.target.tagName !== 'TEXTAREA') {
+      e.preventDefault();
+    }
+  });
 
   document.addEventListener('change', function (e) {
     if (!e.target) {
@@ -270,7 +292,6 @@
     }
   });
 
-  // Al cambiar de combinación, el tema vuelve a pintar la ficha
   function init() {
     placeBox();
     refreshMode();
@@ -283,6 +304,8 @@
     init();
   }
   if (window.prestashop && typeof window.prestashop.on === 'function') {
-    window.prestashop.on('updatedProduct', init);
+    window.prestashop.on('updatedProduct', function () {
+      setTimeout(init, 0);
+    });
   }
 })();
