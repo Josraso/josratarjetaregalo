@@ -26,7 +26,8 @@ class Josratarjetaregalo extends Module
 
     /** Ajustes y sus valores por defecto */
     protected $defaults = array(
-        'JOSRATR_AMOUNTS' => '50,100,150',
+        // Vacío: al instalar no se crea ninguna tarjeta; se crean al guardar los importes en los ajustes
+        'JOSRATR_AMOUNTS' => '',
         'JOSRATR_FREE_ENABLED' => 0,
         'JOSRATR_FREE_MIN' => 10,
         'JOSRATR_FREE_MAX' => 500,
@@ -47,7 +48,7 @@ class Josratarjetaregalo extends Module
     {
         $this->name = 'josratarjetaregalo';
         $this->tab = 'pricing_promotion';
-        $this->version = '1.3.0';
+        $this->version = '1.4.0';
         $this->author = 'josra';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -115,15 +116,18 @@ class Josratarjetaregalo extends Module
         $this->getUpdater()->notifyUninstall();
 
         // Sin el módulo, una tarjeta comprada no generaría vale: se desactivan sus productos
-        foreach ($this->getGiftProductIds(false) as $idProduct) {
+        // (solo las que creó el módulo; los productos propios marcados como tarjeta siguen activos
+        // y su campo de tarjeta deja de ser obligatorio para venderlos con el botón normal)
+        foreach ($this->getModuleProductIds() as $idProduct) {
             Db::getInstance()->update('product', array('active' => 0), '`id_product` = ' . (int) $idProduct);
             Db::getInstance()->update('product_shop', array('active' => 0), '`id_product` = ' . (int) $idProduct);
         }
+        $this->releaseCustomizationFields(true);
+        $this->removeDiscountBlockers();
 
         foreach (array_keys($this->defaults) as $key) {
             Configuration::deleteByName($key);
         }
-        $this->removeDiscountBlockers();
         foreach (array('JOSRATR_SP_IDS', 'JOSRATR_FIELD_PRODUCTS', 'JOSRATR_PRODUCTS', 'JOSRATR_FREE_PRODUCT', 'JOSRATR_ID_CATEGORY', 'JOSRATR_PAID_STATES', 'JOSRATR_CANCEL_STATES', 'JOSRATR_CRON_TOKEN', 'JOSRATR_QUEUE_TS') as $key) {
             Configuration::deleteByName($key);
         }
@@ -416,10 +420,6 @@ class Josratarjetaregalo extends Module
      */
     public function syncProducts($quiet = false)
     {
-        $idCategory = $this->ensureCategory();
-        if (!$idCategory) {
-            return $this->l('No se ha podido crear la categoría "Tarjetas regalo".');
-        }
         $idTax = (int) Configuration::get('JOSRATR_ID_TAX_RULES_GROUP');
         $rate = $this->getTaxRate($idTax);
         $map = $this->getProductMap();
@@ -435,8 +435,14 @@ class Josratarjetaregalo extends Module
             if (!$idProduct || !Validate::isLoadedObject(new Product($idProduct))) {
                 // Si el módulo se reinstaló, se reutiliza el producto que ya había
                 $idProduct = $this->findGiftProduct('JOSRATR-' . $key);
+                $this->adoptIntoCategory($idProduct);
             }
             if (!$idProduct) {
+                // La categoría solo hace falta (y solo se crea si no se ha elegido) al crear un producto
+                $idCategory = $this->ensureCategory();
+                if (!$idCategory) {
+                    return $this->l('No se ha podido crear la categoría "Tarjetas regalo". Elige una categoría en los ajustes.');
+                }
                 $idProduct = $this->createGiftProduct(
                     sprintf($this->l('Tarjeta regalo %s'), $this->plainAmount($amount)),
                     $amount,
@@ -465,8 +471,13 @@ class Josratarjetaregalo extends Module
         if (Configuration::get('JOSRATR_FREE_ENABLED')) {
             if (!$idFree || !Validate::isLoadedObject(new Product($idFree))) {
                 $idFree = $this->findGiftProduct('JOSRATR-LIBRE');
+                $this->adoptIntoCategory($idFree);
             }
             if (!$idFree) {
+                $idCategory = $this->ensureCategory();
+                if (!$idCategory) {
+                    return $this->l('No se ha podido crear la categoría "Tarjetas regalo". Elige una categoría en los ajustes.');
+                }
                 $idFree = $this->createGiftProduct($this->l('Tarjeta regalo (importe a elegir)'), 0, $idCategory, 'JOSRATR-LIBRE', 'tarjeta-regalo-importe-libre');
                 if (!$idFree) {
                     return $this->l('No se ha podido crear el producto de la tarjeta de importe libre.');
@@ -697,6 +708,60 @@ class Josratarjetaregalo extends Module
         );
     }
 
+    /** Producto de una instalación anterior que se reutiliza: a la categoría elegida, si la hay */
+    protected function adoptIntoCategory($idProduct)
+    {
+        $idCategory = (int) Configuration::get('JOSRATR_ID_CATEGORY');
+        if (!$idProduct || !$idCategory || !Validate::isLoadedObject(new Category($idCategory))) {
+            return;
+        }
+        $product = new Product((int) $idProduct);
+        if (!Validate::isLoadedObject($product) || (int) $product->id_category_default === $idCategory) {
+            return;
+        }
+        $old = (int) $product->id_category_default;
+        $product->addToCategories(array($idCategory));
+        if ($old) {
+            $product->deleteCategory($old);
+        }
+        Db::getInstance()->update('product', array('id_category_default' => $idCategory), '`id_product` = ' . (int) $idProduct);
+        Db::getInstance()->update('product_shop', array('id_category_default' => $idCategory), '`id_product` = ' . (int) $idProduct);
+    }
+
+    /** Tarjetas creadas por el módulo (importes fijos e importe libre), no los productos propios */
+    public function getModuleProductIds()
+    {
+        $ids = array_map('intval', array_values($this->getProductMap()));
+        if ($this->getFreeProductId()) {
+            $ids[] = $this->getFreeProductId();
+        }
+
+        return array_values(array_unique(array_filter($ids)));
+    }
+
+    /**
+     * Cambio de categoría en los ajustes: las tarjetas creadas por el módulo pasan a la nueva
+     * (categoría principal y asociación). Los productos propios no se tocan.
+     */
+    public function moveModuleProducts($idOld, $idNew)
+    {
+        if (!$idNew || !Validate::isLoadedObject(new Category((int) $idNew))) {
+            return;
+        }
+        foreach ($this->getModuleProductIds() as $idProduct) {
+            $product = new Product((int) $idProduct);
+            if (!Validate::isLoadedObject($product)) {
+                continue;
+            }
+            $product->addToCategories(array((int) $idNew));
+            if ($idOld && (int) $idOld !== (int) $idNew) {
+                $product->deleteCategory((int) $idOld);
+            }
+            Db::getInstance()->update('product', array('id_category_default' => (int) $idNew), '`id_product` = ' . (int) $idProduct);
+            Db::getInstance()->update('product_shop', array('id_category_default' => (int) $idNew), '`id_product` = ' . (int) $idProduct);
+        }
+    }
+
     protected function createGiftProduct($name, $amount, $idCategory, $reference, $linkRewrite)
     {
         $linkRewrite = Tools::str2url($linkRewrite);
@@ -826,13 +891,13 @@ class Josratarjetaregalo extends Module
      * Un producto propio que deja de ser tarjeta regalo vuelve a venderse con el botón normal:
      * su campo de tarjeta deja de ser obligatorio.
      */
-    protected function releaseCustomizationFields()
+    protected function releaseCustomizationFields($onlyModuleProducts = false)
     {
         $tracked = json_decode((string) Configuration::get('JOSRATR_FIELD_PRODUCTS'), true);
         if (!is_array($tracked)) {
             return;
         }
-        $gift = $this->getGiftProductIds(false);
+        $gift = $onlyModuleProducts ? $this->getModuleProductIds() : $this->getGiftProductIds(false);
         $keep = array();
         foreach (array_map('intval', $tracked) as $idProduct) {
             if (in_array($idProduct, $gift, true)) {

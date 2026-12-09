@@ -88,9 +88,6 @@ class JosratrAdmin
         $freeEnabled = (int) Tools::getValue('JOSRATR_FREE_ENABLED');
         $freeMin = (float) str_replace(',', '.', Tools::getValue('JOSRATR_FREE_MIN'));
         $freeMax = (float) str_replace(',', '.', Tools::getValue('JOSRATR_FREE_MAX'));
-        if (!$amounts && !$freeEnabled) {
-            $errors[] = $this->l('Pon al menos un importe o activa el importe libre: si no, no habría tarjetas que vender.');
-        }
         if ($freeEnabled && ($freeMin <= 0 || $freeMax < $freeMin)) {
             $errors[] = $this->l('El importe libre necesita un mínimo mayor que cero y un máximo igual o mayor que el mínimo.');
         }
@@ -105,6 +102,10 @@ class JosratrAdmin
         $accent = trim((string) Tools::getValue('JOSRATR_ACCENT'));
         if (!preg_match('/^#[0-9a-fA-F]{6}$/', $accent)) {
             $errors[] = $this->l('El color de la ficha tiene que ser un color en formato #rrggbb, por ejemplo #8e1b22.');
+        }
+        $idCategory = (int) Tools::getValue('JOSRATR_ID_CATEGORY');
+        if ($idCategory && !Validate::isLoadedObject(new Category($idCategory))) {
+            $errors[] = $this->l('La categoría elegida no existe.');
         }
         $idTax = (int) Tools::getValue('JOSRATR_ID_TAX_RULES_GROUP');
         if ($idTax && !Validate::isLoadedObject(new TaxRulesGroup($idTax))) {
@@ -136,6 +137,11 @@ class JosratrAdmin
 
         $oldCumulable = (int) Configuration::get('JOSRATR_CUMULABLE');
         Configuration::updateValue('JOSRATR_AMOUNTS', implode(',', $amounts));
+        $oldCategory = (int) Configuration::get('JOSRATR_ID_CATEGORY');
+        if ($idCategory && $idCategory !== $oldCategory) {
+            Configuration::updateValue('JOSRATR_ID_CATEGORY', $idCategory);
+            $this->module->moveModuleProducts($oldCategory, $idCategory);
+        }
         Configuration::updateValue('JOSRATR_FREE_ENABLED', $freeEnabled);
         Configuration::updateValue('JOSRATR_FREE_MIN', $freeMin);
         Configuration::updateValue('JOSRATR_FREE_MAX', $freeMax);
@@ -621,7 +627,15 @@ class JosratrAdmin
 
         $products = array();
         foreach ($this->module->getProductMap() as $key => $idProduct) {
+            // Los importes quitados siguen guardados (desactivados) por si se vuelven a poner
+            if (!in_array((string) $key, array_map('strval', $this->module->getAmounts()), true)) {
+                continue;
+            }
             $products[] = '<a href="' . Tools::safeOutput($this->productUrl((int) $idProduct)) . '" target="_blank">' . Tools::safeOutput(JosratrGiftCard::price((float) $key)) . ' (ID ' . (int) $idProduct . ')</a>';
+        }
+        foreach ($this->module->getExtraProductIds() as $idProduct) {
+            $name = Product::getProductName((int) $idProduct, null, (int) $this->context->language->id);
+            $products[] = '<a href="' . Tools::safeOutput($this->productUrl((int) $idProduct)) . '" target="_blank">' . Tools::safeOutput($name) . ' (ID ' . (int) $idProduct . ')</a>';
         }
         if ($this->module->getFreeProductId()) {
             $products[] = '<a href="' . Tools::safeOutput($this->productUrl($this->module->getFreeProductId())) . '" target="_blank">' . $this->l('importe libre') . ' (ID ' . (int) $this->module->getFreeProductId() . ')</a>';
@@ -633,8 +647,18 @@ class JosratrAdmin
                 'input' => array(
                     array(
                         'type' => 'text', 'name' => 'JOSRATR_AMOUNTS', 'label' => $this->l('Importes fijos'),
-                        'desc' => $this->l('Separados por comas, por ejemplo 50,100,150. Se crea un producto por importe en la categoría "Tarjetas regalo"; si quitas uno, su producto se desactiva (no se borra).')
-                            . ($products ? '<br>' . $this->l('Productos actuales:') . ' ' . implode(', ', $products) : ''),
+                        'desc' => $this->l('Separados por comas, por ejemplo 50,100,150. Al guardar, el módulo crea un producto por cada importe nuevo, en la categoría de abajo; los que ya existen no se tocan, así que puedes añadir más cuando quieras. Si quitas uno, su producto se desactiva (no se borra). Déjalo vacío si solo usas tus propios productos.')
+                            . '<br>' . ($products ? $this->l('Tarjetas en venta:') . ' ' . implode(', ', $products) : $this->l('Todavía no hay ninguna tarjeta en venta.')),
+                    ),
+                    array(
+                        'type' => 'categories', 'name' => 'JOSRATR_ID_CATEGORY', 'label' => $this->l('Categoría de las tarjetas'),
+                        'desc' => $this->l('Donde van las tarjetas que crea el módulo (importes fijos e importe libre). Si no eliges ninguna, al crear la primera se crea la categoría "Tarjetas regalo". Si la cambias, las tarjetas creadas por el módulo se pasan a la nueva. Tus propios productos no se tocan.'),
+                        'tree' => array(
+                            'id' => 'josratr-category-tree',
+                            'selected_categories' => (int) Configuration::get('JOSRATR_ID_CATEGORY') ? array((int) Configuration::get('JOSRATR_ID_CATEGORY')) : array(),
+                            'use_checkbox' => false,
+                            'use_search' => true,
+                        ),
                     ),
                     array(
                         'type' => 'switch', 'name' => 'JOSRATR_FREE_ENABLED', 'label' => $this->l('Importe libre'), 'is_bool' => true,

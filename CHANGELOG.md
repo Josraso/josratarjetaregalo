@@ -1,5 +1,13 @@
 # Cambios
 
+## 1.4.0 — 2026-12-09
+
+- Al instalar ya no se crea ninguna tarjeta ni ninguna categoría. Las tarjetas se crean cuando escribes los importes en los ajustes y guardas, y puedes añadir más cuando quieras sin tocar las que ya tienes. También puedes usar solo tus propios productos.
+- Nuevo ajuste «Categoría de las tarjetas»: eliges entre tus categorías dónde van las tarjetas que crea el módulo. Si la cambias, se pasan a la nueva. Solo si no eliges ninguna se crea «Tarjetas regalo».
+- En los ajustes se ven las tarjetas en venta, con enlace a cada producto, incluidos tus productos marcados como tarjeta.
+- Al desinstalar solo se desactivan las tarjetas creadas por el módulo; tus propios productos siguen a la venta con el botón normal.
+- En las tiendas que ya tienen tarjetas no cambia nada al actualizar.
+
 ## 1.3.0 — 2026-12-08
 
 - Nuevo ajuste «La tarjeta paga los portes» (en Uso de la tarjeta, apagado por defecto). Con él activado, si el saldo de la tarjeta llega para todo el pedido, los portes también se pagan con la tarjeta y se descuentan de su saldo. Si no llega, la tarjeta paga los productos y el cliente paga los portes. Apagado, los portes los paga siempre el cliente. Vale también para las tarjetas ya vendidas.
