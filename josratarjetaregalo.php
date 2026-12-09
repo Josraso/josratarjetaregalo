@@ -43,7 +43,7 @@ class Josratarjetaregalo extends Module
     {
         $this->name = 'josratarjetaregalo';
         $this->tab = 'pricing_promotion';
-        $this->version = '1.5.0';
+        $this->version = '1.5.1';
         $this->author = 'josra';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -1279,9 +1279,28 @@ class Josratarjetaregalo extends Module
             }
         }
 
+        // Listados: sin "Añadir al carrito" en las tarjetas regalo, se van a su ficha
+        $listing = $this->getListingData();
+        if ($listing['ids']) {
+            $controller->registerJavascript('josratr-listing', 'modules/' . $this->name . '/views/js/listing.js', array('position' => 'bottom', 'priority' => 160));
+            Media::addJsDef(array('jtrListing' => $listing));
+        }
+
         if (in_array($page, array('cart', 'order', 'order-opc'), true) && $this->cleanCart($this->context->cart)) {
             $controller->warning[] = $this->l('Una tarjeta regalo no se puede pagar con otra tarjeta regalo: hemos quitado el código del carrito. Puedes usarlo en otra compra.');
         }
+    }
+
+    /** Tarjetas en venta y la dirección de su ficha, para cambiar su botón en los listados */
+    protected function getListingData()
+    {
+        $ids = $this->getActiveGiftProductIds();
+        $urls = array();
+        foreach ($ids as $id) {
+            $urls[$id] = $this->context->link->getProductLink((int) $id);
+        }
+
+        return array('ids' => $ids, 'urls' => $urls, 'label' => $this->l('Personalizar'));
     }
 
     /**

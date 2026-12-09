@@ -1,5 +1,9 @@
 # Cambios
 
+## 1.5.1 — 2026-12-09
+
+- En los listados de la tienda (categorías, búsquedas, carruseles, vista rápida) las tarjetas regalo ya no tienen «Añadir al carrito»: en su lugar sale «Personalizar», que lleva a la ficha de la tarjeta. Vale también para temas que pintan su propio botón de compra, como Warehouse.
+
 ## 1.5.0 — 2026-12-09
 
 - Nueva pestaña «Tarjetas en venta»: un listado que empieza vacío y donde creas las tarjetas una a una con «Nueva tarjeta». Cada una puede ser de importe fijo, de importe a elegir por el cliente (con su mínimo y máximo) o un producto tuyo.
