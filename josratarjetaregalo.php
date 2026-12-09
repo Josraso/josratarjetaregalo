@@ -26,17 +26,12 @@ class Josratarjetaregalo extends Module
 
     /** Ajustes y sus valores por defecto */
     protected $defaults = array(
-        // Vacío: al instalar no se crea ninguna tarjeta; se crean al guardar los importes en los ajustes
-        'JOSRATR_AMOUNTS' => '',
-        'JOSRATR_FREE_ENABLED' => 0,
-        'JOSRATR_FREE_MIN' => 10,
-        'JOSRATR_FREE_MAX' => 500,
+        // IVA que sale marcado al crear una tarjeta (cada tarjeta lleva el suyo)
         'JOSRATR_ID_TAX_RULES_GROUP' => -1,
         'JOSRATR_EXPIRY_MONTHS' => 12,
         'JOSRATR_CUMULABLE' => 1,
         'JOSRATR_MSG_MAXLEN' => 300,
         'JOSRATR_ALLOW_SCHEDULE' => 1,
-        'JOSRATR_EXTRA_PRODUCTS' => '',
         'JOSRATR_DESIGNS_OFF' => '[]',
         'JOSRATR_DEFAULT_DESIGN' => 'generico',
         'JOSRATR_ALLOW_DISCOUNTS' => 0,
@@ -48,7 +43,7 @@ class Josratarjetaregalo extends Module
     {
         $this->name = 'josratarjetaregalo';
         $this->tab = 'pricing_promotion';
-        $this->version = '1.4.0';
+        $this->version = '1.5.0';
         $this->author = 'josra';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -128,7 +123,7 @@ class Josratarjetaregalo extends Module
         foreach (array_keys($this->defaults) as $key) {
             Configuration::deleteByName($key);
         }
-        foreach (array('JOSRATR_SP_IDS', 'JOSRATR_FIELD_PRODUCTS', 'JOSRATR_PRODUCTS', 'JOSRATR_FREE_PRODUCT', 'JOSRATR_ID_CATEGORY', 'JOSRATR_PAID_STATES', 'JOSRATR_CANCEL_STATES', 'JOSRATR_CRON_TOKEN', 'JOSRATR_QUEUE_TS') as $key) {
+        foreach (array('JOSRATR_SP_IDS', 'JOSRATR_FIELD_PRODUCTS', 'JOSRATR_PRODUCTS', 'JOSRATR_FREE_PRODUCT', 'JOSRATR_ID_CATEGORY', 'JOSRATR_AMOUNTS', 'JOSRATR_FREE_ENABLED', 'JOSRATR_FREE_MIN', 'JOSRATR_FREE_MAX', 'JOSRATR_EXTRA_PRODUCTS', 'JOSRATR_SALE_MIGRATED', 'JOSRATR_PAID_STATES', 'JOSRATR_CANCEL_STATES', 'JOSRATR_CRON_TOKEN', 'JOSRATR_QUEUE_TS') as $key) {
             Configuration::deleteByName($key);
         }
         Configuration::deleteByName('JOSRATARJETAREGALO_UPD_TS');
@@ -192,7 +187,8 @@ class Josratarjetaregalo extends Module
             @copy(dirname(__FILE__) . '/index.php', $dir . 'index.php');
         }
 
-        if ($installing || !Configuration::get('JOSRATR_PRODUCTS')) {
+        // Tarjetas de versiones anteriores al listado (una sola vez)
+        if (!Configuration::get('JOSRATR_SALE_MIGRATED')) {
             $sync = $this->syncProducts(true);
             if ($sync !== true) {
                 return $sync;
@@ -275,6 +271,21 @@ class Josratarjetaregalo extends Module
                 PRIMARY KEY (`id_attempt`),
                 KEY `ip` (`ip`, `date_add`)
             ) ENGINE={$engine} DEFAULT CHARSET=utf8mb4",
+            "CREATE TABLE IF NOT EXISTS `{$p}josratr_product` (
+                `id_product` INT UNSIGNED NOT NULL,
+                `type` VARCHAR(10) NOT NULL DEFAULT 'fixed',
+                `amount` DECIMAL(20,2) NOT NULL DEFAULT 0,
+                `amount_min` DECIMAL(20,2) NOT NULL DEFAULT 0,
+                `amount_max` DECIMAL(20,2) NOT NULL DEFAULT 0,
+                `designs` TEXT NULL,
+                `design_main` VARCHAR(64) NOT NULL DEFAULT '',
+                `id_image` INT UNSIGNED NOT NULL DEFAULT 0,
+                `image_design` VARCHAR(64) NOT NULL DEFAULT '',
+                `active` TINYINT(1) UNSIGNED NOT NULL DEFAULT 1,
+                `date_add` DATETIME NOT NULL,
+                `date_upd` DATETIME NOT NULL,
+                PRIMARY KEY (`id_product`)
+            ) ENGINE={$engine} DEFAULT CHARSET=utf8mb4",
         );
         foreach ($sql as $query) {
             if (!Db::getInstance()->execute($query)) {
@@ -288,21 +299,6 @@ class Josratarjetaregalo extends Module
     /* ------------------------------------------------------------------ */
     /* Ajustes                                                              */
     /* ------------------------------------------------------------------ */
-
-    public function getAmounts()
-    {
-        $amounts = array();
-        foreach (preg_split('/[\s,;]+/', (string) Configuration::get('JOSRATR_AMOUNTS')) as $value) {
-            $value = (float) str_replace(',', '.', $value);
-            if ($value > 0) {
-                $amounts[] = round($value, 2);
-            }
-        }
-        $amounts = array_values(array_unique($amounts, SORT_REGULAR));
-        sort($amounts);
-
-        return $amounts;
-    }
 
     public function getStateList($key)
     {
@@ -348,158 +344,375 @@ class Josratarjetaregalo extends Module
     }
 
     /* ------------------------------------------------------------------ */
-    /* Productos de tarjeta regalo                                          */
+    /* Tarjetas en venta (tabla josratr_product)                            */
     /* ------------------------------------------------------------------ */
 
-    /** importe => id_product de los productos que crea el módulo */
-    public function getProductMap()
-    {
-        $map = json_decode((string) Configuration::get('JOSRATR_PRODUCTS'), true);
+    const TYPE_FIXED = 'fixed';
+    const TYPE_FREE = 'free';
+    const TYPE_OWN = 'own';
 
-        return is_array($map) ? $map : array();
+    /**
+     * Tarjetas en venta: una fila por producto. Tipos: importe fijo y importe a elegir (productos
+     * que crea el módulo) y producto propio (uno de la tienda al que se le pone la ficha de tarjeta).
+     */
+    public function getSaleCards($onlyActive = false)
+    {
+        static $cache = null;
+        if ($cache === null || self::$saleCardsDirty) {
+            $cache = array();
+            $rows = Db::getInstance()->executeS('SELECT * FROM `' . _DB_PREFIX_ . 'josratr_product` ORDER BY `type` = \'own\', `amount`, `id_product`');
+            foreach ($rows ?: array() as $row) {
+                $row['designs_list'] = json_decode((string) $row['designs'], true);
+                if (!is_array($row['designs_list'])) {
+                    $row['designs_list'] = array();
+                }
+                $cache[(int) $row['id_product']] = $row;
+            }
+            self::$saleCardsDirty = false;
+        }
+        if (!$onlyActive) {
+            return $cache;
+        }
+
+        return array_filter($cache, function ($row) {
+            return (int) $row['active'] === 1;
+        });
     }
 
-    public function getExtraProductIds()
+    /** @var bool se ha cambiado la tabla y hay que volver a leerla */
+    public static $saleCardsDirty = false;
+
+    public function getSaleCard($idProduct)
+    {
+        $cards = $this->getSaleCards();
+
+        return isset($cards[(int) $idProduct]) ? $cards[(int) $idProduct] : null;
+    }
+
+    /**
+     * Todos los productos de tarjeta (activos o no): un pedido de una tarjeta que luego se
+     * desactiva tiene que seguir generando su vale.
+     */
+    public function getGiftProductIds()
+    {
+        return array_map('intval', array_keys($this->getSaleCards()));
+    }
+
+    /**
+     * Productos que se venden ahora como tarjeta: los del módulo (activos o no, su producto ya
+     * está desactivado) y los propios que estén activos en el listado. Un producto propio
+     * desactivado vuelve a ser un producto normal.
+     */
+    public function getActiveGiftProductIds()
     {
         $ids = array();
-        foreach (preg_split('/[\s,;]+/', (string) Configuration::get('JOSRATR_EXTRA_PRODUCTS')) as $id) {
-            if ((int) $id > 0) {
+        foreach ($this->getSaleCards() as $id => $row) {
+            if ($row['type'] !== self::TYPE_OWN || (int) $row['active'] === 1) {
                 $ids[] = (int) $id;
             }
         }
 
-        return array_values(array_unique($ids));
+        return $ids;
     }
 
-    public function getFreeProductId()
+    public function isActiveGiftProduct($idProduct)
     {
-        return (int) Configuration::get('JOSRATR_FREE_PRODUCT');
+        return in_array((int) $idProduct, $this->getActiveGiftProductIds(), true);
     }
 
-    public function getGiftProductIds($onlyActiveConfig = true)
+    /** Tarjetas creadas por el módulo (importe fijo e importe a elegir), no los productos propios */
+    public function getModuleProductIds()
     {
-        $ids = array_map('intval', array_values($this->getProductMap()));
-        if ($this->getFreeProductId()) {
-            $ids[] = $this->getFreeProductId();
-        }
-        $ids = array_merge($ids, $this->getExtraProductIds());
-
-        return array_values(array_unique(array_filter($ids)));
-    }
-
-    /**
-     * Importe nominal de la tarjeta para un producto del módulo (0 si no es de importe fijo).
-     * Es el que vale la tarjeta aunque el IVA del cliente cambie lo que paga (Canarias, por ejemplo).
-     */
-    public function getNominalAmount($idProduct)
-    {
-        foreach ($this->getProductMap() as $key => $id) {
-            if ((int) $id === (int) $idProduct) {
-                return (float) $key;
+        $ids = array();
+        foreach ($this->getSaleCards() as $id => $row) {
+            if ($row['type'] !== self::TYPE_OWN) {
+                $ids[] = (int) $id;
             }
         }
 
-        return 0.0;
+        return $ids;
+    }
+
+    /**
+     * Importe nominal de la tarjeta (0 si no es de importe fijo). Es lo que vale la tarjeta
+     * aunque el IVA del cliente cambie lo que paga (Canarias, por ejemplo).
+     */
+    public function getNominalAmount($idProduct)
+    {
+        $card = $this->getSaleCard($idProduct);
+
+        return $card && $card['type'] === self::TYPE_FIXED ? (float) $card['amount'] : 0.0;
     }
 
     public function isGiftProduct($idProduct)
     {
-        return in_array((int) $idProduct, $this->getGiftProductIds(), true);
+        return (bool) $this->getSaleCard($idProduct);
     }
 
     public function isFreeProduct($idProduct)
     {
-        return (int) $idProduct && (int) $idProduct === $this->getFreeProductId() && Configuration::get('JOSRATR_FREE_ENABLED');
+        $card = $this->getSaleCard($idProduct);
+
+        return $card && $card['type'] === self::TYPE_FREE;
+    }
+
+    /** Mínimo y máximo de una tarjeta de importe a elegir */
+    public function getFreeRange($idProduct)
+    {
+        $card = $this->getSaleCard($idProduct);
+
+        return array(
+            'min' => $card ? (float) $card['amount_min'] : 0.0,
+            'max' => $card ? (float) $card['amount_max'] : 0.0,
+        );
+    }
+
+    /** Diseños que se pueden elegir en una tarjeta (todos los activos o los elegidos en su ficha) */
+    public function getCardDesigns($idProduct)
+    {
+        $all = $this->getDesigns(true);
+        $card = $this->getSaleCard($idProduct);
+        if (!$card || !$card['designs_list']) {
+            return $all;
+        }
+        $designs = array();
+        foreach ($card['designs_list'] as $key) {
+            if (isset($all[$key])) {
+                $designs[$key] = $all[$key];
+            }
+        }
+
+        return $designs ?: $all;
+    }
+
+    /** Diseño principal de una tarjeta: el que sale marcado en la ficha y en la imagen del producto */
+    public function getCardMainDesign($idProduct)
+    {
+        $designs = $this->getCardDesigns($idProduct);
+        $card = $this->getSaleCard($idProduct);
+        if ($card && isset($designs[$card['design_main']])) {
+            return $card['design_main'];
+        }
+        $default = $this->getDefaultDesign();
+        if (isset($designs[$default])) {
+            return $default;
+        }
+        reset($designs);
+
+        return (string) key($designs);
     }
 
     /**
-     * Crea los productos que falten, activa los de los importes vigentes, desactiva los que ya
-     * no están y aplica el IVA elegido (manteniendo el precio final igual al importe).
+     * Guarda una tarjeta en venta. Para las de importe fijo o a elegir, crea o actualiza su
+     * producto (nombre, precio, IVA, categoría, activo e imagen); para los productos propios solo
+     * se les pone la ficha de tarjeta.
+     *
+     * @param array $data type, amount, amount_min, amount_max, name, id_tax_rules_group,
+     *                    id_category, designs (lista), design_main, active, id_product (propio o al editar)
+     *
+     * @return int|string id_product o el motivo del error
+     */
+    public function saveSaleCard(array $data)
+    {
+        $idProduct = isset($data['id_product']) ? (int) $data['id_product'] : 0;
+        $existing = $idProduct ? $this->getSaleCard($idProduct) : null;
+        $type = $existing ? $existing['type'] : (string) $data['type'];
+        $active = !empty($data['active']) ? 1 : 0;
+        $designs = array_values(array_intersect((array) $data['designs'], array_keys($this->getDesigns())));
+        $main = (string) $data['design_main'];
+        if ($designs && !in_array($main, $designs, true)) {
+            $main = $designs[0];
+        }
+
+        if ($type === self::TYPE_OWN) {
+            if (!Validate::isLoadedObject(new Product($idProduct))) {
+                return sprintf($this->l('El producto con ID %d no existe.'), $idProduct);
+            }
+            if ($active) {
+                $this->ensureCustomizationField($idProduct);
+            }
+        } else {
+            $amount = $type === self::TYPE_FIXED ? round((float) $data['amount'], 2) : 0.0;
+            $idTax = (int) $data['id_tax_rules_group'];
+            $idCategory = (int) $data['id_category'];
+            $name = trim((string) $data['name']);
+            if ($name === '') {
+                $name = $type === self::TYPE_FIXED
+                    ? sprintf($this->l('Tarjeta regalo %s'), $this->plainAmount($amount))
+                    : $this->l('Tarjeta regalo (importe a elegir)');
+            }
+            if (!$idProduct) {
+                $idProduct = $this->createGiftProduct(
+                    $name,
+                    $amount,
+                    $idCategory,
+                    $type === self::TYPE_FIXED ? 'JOSRATR-' . $this->amountKey($amount) : 'JOSRATR-LIBRE',
+                    $type === self::TYPE_FIXED ? 'tarjeta-regalo-' . str_replace('.', '-', $this->amountKey($amount)) : 'tarjeta-regalo-importe-libre',
+                    $idTax
+                );
+                if (!$idProduct) {
+                    return $this->l('PrestaShop no ha dejado crear el producto de la tarjeta (revisa el nombre y la categoría).');
+                }
+            } else {
+                $this->renameProduct($idProduct, $name);
+                $this->moveProduct($idProduct, $idCategory);
+            }
+            $this->updateGiftProduct($idProduct, $amount, $idTax, $this->getTaxRate($idTax), $active);
+        }
+
+        $row = array(
+            'id_product' => (int) $idProduct,
+            'type' => pSQL($type),
+            'amount' => $type === self::TYPE_FIXED ? (float) $amount : 0,
+            'amount_min' => $type === self::TYPE_FREE ? round((float) $data['amount_min'], 2) : 0,
+            'amount_max' => $type === self::TYPE_FREE ? round((float) $data['amount_max'], 2) : 0,
+            'designs' => pSQL(json_encode($designs)),
+            'design_main' => pSQL($main),
+            'active' => $active,
+            'date_upd' => date('Y-m-d H:i:s'),
+        );
+        if ($existing) {
+            Db::getInstance()->update('josratr_product', $row, '`id_product` = ' . (int) $idProduct);
+        } else {
+            $row['id_image'] = 0;
+            $row['date_add'] = $row['date_upd'];
+            Db::getInstance()->insert('josratr_product', $row);
+        }
+        self::$saleCardsDirty = true;
+
+        if ($type !== self::TYPE_OWN) {
+            $this->syncProductImage($idProduct);
+        } elseif (!$active) {
+            $this->releaseCustomizationFields();
+            $this->removeDiscountBlockers((int) $idProduct);
+        }
+        $this->applyDiscountPolicy();
+
+        return (int) $idProduct;
+    }
+
+    /** Activa o desactiva una tarjeta en venta (y su producto, si lo creó el módulo) */
+    public function setSaleCardActive($idProduct, $active)
+    {
+        $card = $this->getSaleCard($idProduct);
+        if (!$card) {
+            return;
+        }
+        Db::getInstance()->update('josratr_product', array('active' => $active ? 1 : 0, 'date_upd' => date('Y-m-d H:i:s')), '`id_product` = ' . (int) $idProduct);
+        self::$saleCardsDirty = true;
+        if ($card['type'] !== self::TYPE_OWN) {
+            $this->setProductActive((int) $idProduct, $active);
+        } elseif ($active) {
+            $this->ensureCustomizationField((int) $idProduct);
+            $this->applyDiscountPolicy();
+        } else {
+            $this->releaseCustomizationFields();
+            $this->removeDiscountBlockers((int) $idProduct);
+        }
+    }
+
+    /** Quita un producto propio del listado: vuelve a venderse como un producto normal */
+    public function removeOwnSaleCard($idProduct)
+    {
+        $card = $this->getSaleCard($idProduct);
+        if (!$card || $card['type'] !== self::TYPE_OWN) {
+            return;
+        }
+        Db::getInstance()->delete('josratr_product', '`id_product` = ' . (int) $idProduct);
+        self::$saleCardsDirty = true;
+        $this->releaseCustomizationFields();
+        $this->removeDiscountBlockers((int) $idProduct);
+    }
+
+    /**
+     * Las tarjetas de las versiones anteriores (importes en los ajustes, importe libre y otros
+     * productos por ID) pasan al listado una sola vez, tal como estaban.
+     */
+    protected function migrateSaleCards()
+    {
+        if (Configuration::get('JOSRATR_SALE_MIGRATED')) {
+            return;
+        }
+        $now = date('Y-m-d H:i:s');
+        $designAll = pSQL(json_encode(array()));
+        $main = pSQL((string) Configuration::get('JOSRATR_DEFAULT_DESIGN'));
+        $rows = array();
+        $map = json_decode((string) Configuration::get('JOSRATR_PRODUCTS'), true);
+        $amounts = array();
+        foreach (preg_split('/[\s,;]+/', (string) Configuration::get('JOSRATR_AMOUNTS')) as $value) {
+            if ((float) $value > 0) {
+                $amounts[] = $this->amountKey((float) $value);
+            }
+        }
+        foreach (is_array($map) ? $map : array() as $key => $idProduct) {
+            $rows[(int) $idProduct] = array('type' => self::TYPE_FIXED, 'amount' => (float) $key, 'active' => in_array((string) $key, $amounts, true) ? 1 : 0);
+        }
+        if ((int) Configuration::get('JOSRATR_FREE_PRODUCT')) {
+            $rows[(int) Configuration::get('JOSRATR_FREE_PRODUCT')] = array(
+                'type' => self::TYPE_FREE,
+                'amount_min' => (float) Configuration::get('JOSRATR_FREE_MIN') ?: 10,
+                'amount_max' => (float) Configuration::get('JOSRATR_FREE_MAX') ?: 500,
+                'active' => Configuration::get('JOSRATR_FREE_ENABLED') ? 1 : 0,
+            );
+        }
+        foreach (preg_split('/[\s,;]+/', (string) Configuration::get('JOSRATR_EXTRA_PRODUCTS')) as $id) {
+            if ((int) $id > 0) {
+                $rows[(int) $id] = array('type' => self::TYPE_OWN, 'active' => 1);
+            }
+        }
+        foreach ($rows as $idProduct => $row) {
+            if (!$idProduct || !Validate::isLoadedObject(new Product($idProduct))) {
+                continue;
+            }
+            // La imagen que puso el módulo (la única del producto) se cambiará al cambiar el diseño
+            $images = $row['type'] !== self::TYPE_OWN ? Image::getImages((int) Configuration::get('PS_LANG_DEFAULT'), $idProduct) : array();
+            Db::getInstance()->insert('josratr_product', array(
+                'id_product' => (int) $idProduct,
+                'type' => pSQL($row['type']),
+                'amount' => isset($row['amount']) ? (float) $row['amount'] : 0,
+                'amount_min' => isset($row['amount_min']) ? (float) $row['amount_min'] : 0,
+                'amount_max' => isset($row['amount_max']) ? (float) $row['amount_max'] : 0,
+                'designs' => $designAll,
+                'design_main' => $main,
+                'id_image' => count($images) === 1 ? (int) $images[0]['id_image'] : 0,
+                'active' => (int) $row['active'],
+                'date_add' => $now,
+                'date_upd' => $now,
+            ), false, true, Db::INSERT_IGNORE);
+        }
+        self::$saleCardsDirty = true;
+        Configuration::updateValue('JOSRATR_SALE_MIGRATED', 1);
+    }
+
+    /**
+     * Repara las tarjetas en venta (subida por FTP, reinstalación...): campo de tarjeta, producto
+     * activo como su fila, productos sobrantes de versiones anteriores desactivados y descuentos.
      *
      * @return true|string
      */
     public function syncProducts($quiet = false)
     {
-        $idTax = (int) Configuration::get('JOSRATR_ID_TAX_RULES_GROUP');
-        $rate = $this->getTaxRate($idTax);
-        $map = $this->getProductMap();
-        $amounts = $this->getAmounts();
-        $wanted = array();
-        foreach ($amounts as $amount) {
-            $wanted[$this->amountKey($amount)] = $amount;
-        }
-
-        // Productos de importe fijo
-        foreach ($wanted as $key => $amount) {
-            $idProduct = isset($map[$key]) ? (int) $map[$key] : 0;
-            if (!$idProduct || !Validate::isLoadedObject(new Product($idProduct))) {
-                // Si el módulo se reinstaló, se reutiliza el producto que ya había
-                $idProduct = $this->findGiftProduct('JOSRATR-' . $key);
-                $this->adoptIntoCategory($idProduct);
+        $this->migrateSaleCards();
+        foreach ($this->getSaleCards() as $idProduct => $card) {
+            if (!Validate::isLoadedObject(new Product((int) $idProduct))) {
+                continue;
             }
-            if (!$idProduct) {
-                // La categoría solo hace falta (y solo se crea si no se ha elegido) al crear un producto
-                $idCategory = $this->ensureCategory();
-                if (!$idCategory) {
-                    return $this->l('No se ha podido crear la categoría "Tarjetas regalo". Elige una categoría en los ajustes.');
+            if ($card['type'] !== self::TYPE_OWN || (int) $card['active'] === 1) {
+                $this->ensureCustomizationField((int) $idProduct);
+            }
+            if ($card['type'] !== self::TYPE_OWN) {
+                $this->setProductActive((int) $idProduct, (int) $card['active'] === 1);
+                // Tarjeta del módulo sin ninguna imagen: se le pone su diseño principal
+                if (!(int) $card['id_image'] && !Db::getInstance()->getValue('SELECT 1 FROM `' . _DB_PREFIX_ . 'image` WHERE `id_product` = ' . (int) $idProduct)) {
+                    $this->syncProductImage((int) $idProduct);
                 }
-                $idProduct = $this->createGiftProduct(
-                    sprintf($this->l('Tarjeta regalo %s'), $this->plainAmount($amount)),
-                    $amount,
-                    $idCategory,
-                    'JOSRATR-' . $key,
-                    'tarjeta-regalo-' . str_replace('.', '-', $key)
-                );
-                if (!$idProduct) {
-                    return sprintf($this->l('No se ha podido crear el producto de la tarjeta de %s.'), JosratrGiftCard::price($amount));
-                }
-            }
-            $map[$key] = $idProduct;
-            // Se guarda en el momento: si algo falla después, no se crea otro igual al reintentar
-            Configuration::updateValue('JOSRATR_PRODUCTS', json_encode($map));
-            $this->updateGiftProduct($idProduct, $amount, $idTax, $rate, true);
-        }
-        foreach ($map as $key => $idProduct) {
-            if (!isset($wanted[$key])) {
-                $this->setProductActive((int) $idProduct, false);
-            }
-        }
-        Configuration::updateValue('JOSRATR_PRODUCTS', json_encode($map));
-
-        // Producto de importe libre
-        $idFree = $this->getFreeProductId();
-        if (Configuration::get('JOSRATR_FREE_ENABLED')) {
-            if (!$idFree || !Validate::isLoadedObject(new Product($idFree))) {
-                $idFree = $this->findGiftProduct('JOSRATR-LIBRE');
-                $this->adoptIntoCategory($idFree);
-            }
-            if (!$idFree) {
-                $idCategory = $this->ensureCategory();
-                if (!$idCategory) {
-                    return $this->l('No se ha podido crear la categoría "Tarjetas regalo". Elige una categoría en los ajustes.');
-                }
-                $idFree = $this->createGiftProduct($this->l('Tarjeta regalo (importe a elegir)'), 0, $idCategory, 'JOSRATR-LIBRE', 'tarjeta-regalo-importe-libre');
-                if (!$idFree) {
-                    return $this->l('No se ha podido crear el producto de la tarjeta de importe libre.');
-                }
-            }
-            Configuration::updateValue('JOSRATR_FREE_PRODUCT', $idFree);
-            $this->updateGiftProduct($idFree, 0, $idTax, $rate, true);
-        } elseif ($idFree) {
-            $this->setProductActive($idFree, false);
-        }
-
-        // Productos propios marcados como tarjeta regalo: solo necesitan el campo de personalización
-        foreach ($this->getExtraProductIds() as $idProduct) {
-            if (Validate::isLoadedObject(new Product($idProduct))) {
-                $this->ensureCustomizationField($idProduct);
             }
         }
         $this->releaseCustomizationFields();
 
-        // Copias de una instalación anterior que ya no usa el módulo: desactivadas, para que no
-        // se vendan sin la ficha de la tarjeta
-        $inUse = $this->getGiftProductIds(false);
+        // Copias de instalaciones anteriores que no están en el listado: desactivadas, para que
+        // no se vendan sin la ficha de la tarjeta
+        $inUse = $this->getGiftProductIds();
         Db::getInstance()->execute(
             'UPDATE `' . _DB_PREFIX_ . 'product` p INNER JOIN `' . _DB_PREFIX_ . 'product_shop` ps ON ps.`id_product` = p.`id_product`
             SET p.`active` = 0, ps.`active` = 0
@@ -531,7 +744,7 @@ class Josratarjetaregalo extends Module
 
             return;
         }
-        $ids = $this->getGiftProductIds();
+        $ids = $this->getActiveGiftProductIds();
         if (!$ids) {
             return;
         }
@@ -584,17 +797,23 @@ class Josratarjetaregalo extends Module
         Configuration::updateValue('JOSRATR_SP_IDS', json_encode($map));
     }
 
-    protected function removeDiscountBlockers()
+    /** Quita los bloqueos de descuento (de todas las tarjetas o de un producto) */
+    protected function removeDiscountBlockers($onlyProduct = 0)
     {
         $map = json_decode((string) Configuration::get('JOSRATR_SP_IDS'), true);
-        foreach (is_array($map) ? $map : array() as $idSpecificPrice) {
+        $map = is_array($map) ? $map : array();
+        foreach ($map as $idProduct => $idSpecificPrice) {
+            if ($onlyProduct && (int) $idProduct !== (int) $onlyProduct) {
+                continue;
+            }
             $sp = new SpecificPrice((int) $idSpecificPrice);
             if (Validate::isLoadedObject($sp)) {
                 $sp->delete();
             }
+            unset($map[$idProduct]);
         }
-        Configuration::updateValue('JOSRATR_SP_IDS', '[]');
-        $ids = $this->getGiftProductIds();
+        Configuration::updateValue('JOSRATR_SP_IDS', json_encode($map));
+        $ids = $onlyProduct ? array((int) $onlyProduct) : $this->getGiftProductIds();
         if ($ids) {
             Db::getInstance()->execute(
                 'DELETE FROM `' . _DB_PREFIX_ . 'product_group_reduction_cache`
@@ -611,7 +830,7 @@ class Josratarjetaregalo extends Module
     public function hookActionProductPriceCalculation($params)
     {
         static $busy = false;
-        if ($busy || Configuration::get('JOSRATR_ALLOW_DISCOUNTS') || empty($params['id_product']) || !$this->isGiftProduct((int) $params['id_product'])) {
+        if ($busy || Configuration::get('JOSRATR_ALLOW_DISCOUNTS') || empty($params['id_product']) || !$this->isActiveGiftProduct((int) $params['id_product'])) {
             return;
         }
         $params['specific_price_reduction'] = 0;
@@ -677,92 +896,68 @@ class Josratarjetaregalo extends Module
         return rtrim(rtrim(number_format((float) $amount, 2, '.', ''), '0'), '.');
     }
 
-    protected function ensureCategory()
+    /** Cambia el nombre del producto de una tarjeta (en todos los idiomas) */
+    protected function renameProduct($idProduct, $name)
     {
-        $id = (int) Configuration::get('JOSRATR_ID_CATEGORY');
-        if ($id && Validate::isLoadedObject(new Category($id))) {
-            return $id;
-        }
-        $category = new Category();
-        $category->id_parent = (int) Configuration::get('PS_HOME_CATEGORY');
-        $category->active = 1;
-        $category->name = array();
-        $category->link_rewrite = array();
-        foreach (Language::getLanguages(false) as $lang) {
-            $category->name[(int) $lang['id_lang']] = $this->l('Tarjetas regalo');
-            $category->link_rewrite[(int) $lang['id_lang']] = 'tarjetas-regalo';
-        }
-        if (!$category->add()) {
-            return 0;
-        }
-        Configuration::updateValue('JOSRATR_ID_CATEGORY', (int) $category->id);
-
-        return (int) $category->id;
-    }
-
-    /** Producto de tarjeta que ya existía (por su referencia), por ejemplo de una instalación anterior */
-    protected function findGiftProduct($reference)
-    {
-        return (int) Db::getInstance()->getValue(
-            'SELECT `id_product` FROM `' . _DB_PREFIX_ . 'product` WHERE `reference` = \'' . pSQL($reference) . '\' ORDER BY `id_product` ASC'
-        );
-    }
-
-    /** Producto de una instalación anterior que se reutiliza: a la categoría elegida, si la hay */
-    protected function adoptIntoCategory($idProduct)
-    {
-        $idCategory = (int) Configuration::get('JOSRATR_ID_CATEGORY');
-        if (!$idProduct || !$idCategory || !Validate::isLoadedObject(new Category($idCategory))) {
+        $product = new Product((int) $idProduct);
+        if (!Validate::isLoadedObject($product)) {
             return;
         }
+        foreach (Language::getLanguages(false) as $lang) {
+            Db::getInstance()->update('product_lang', array('name' => pSQL($name)), '`id_product` = ' . (int) $idProduct . ' AND `id_lang` = ' . (int) $lang['id_lang']);
+        }
+    }
+
+    /** Pasa el producto de una tarjeta a otra categoría (principal y asociación) */
+    protected function moveProduct($idProduct, $idCategory)
+    {
         $product = new Product((int) $idProduct);
-        if (!Validate::isLoadedObject($product) || (int) $product->id_category_default === $idCategory) {
+        if (!Validate::isLoadedObject($product) || !$idCategory || (int) $product->id_category_default === (int) $idCategory
+            || !Validate::isLoadedObject(new Category((int) $idCategory))) {
             return;
         }
         $old = (int) $product->id_category_default;
-        $product->addToCategories(array($idCategory));
+        $product->addToCategories(array((int) $idCategory));
         if ($old) {
             $product->deleteCategory($old);
         }
-        Db::getInstance()->update('product', array('id_category_default' => $idCategory), '`id_product` = ' . (int) $idProduct);
-        Db::getInstance()->update('product_shop', array('id_category_default' => $idCategory), '`id_product` = ' . (int) $idProduct);
-    }
-
-    /** Tarjetas creadas por el módulo (importes fijos e importe libre), no los productos propios */
-    public function getModuleProductIds()
-    {
-        $ids = array_map('intval', array_values($this->getProductMap()));
-        if ($this->getFreeProductId()) {
-            $ids[] = $this->getFreeProductId();
-        }
-
-        return array_values(array_unique(array_filter($ids)));
+        Db::getInstance()->update('product', array('id_category_default' => (int) $idCategory), '`id_product` = ' . (int) $idProduct);
+        Db::getInstance()->update('product_shop', array('id_category_default' => (int) $idCategory), '`id_product` = ' . (int) $idProduct);
     }
 
     /**
-     * Cambio de categoría en los ajustes: las tarjetas creadas por el módulo pasan a la nueva
-     * (categoría principal y asociación). Los productos propios no se tocan.
+     * Imagen del producto = diseño principal de la tarjeta. Solo se cambia la imagen que puso el
+     * módulo; si se han subido otras a mano, esas no se tocan.
      */
-    public function moveModuleProducts($idOld, $idNew)
+    public function syncProductImage($idProduct)
     {
-        if (!$idNew || !Validate::isLoadedObject(new Category((int) $idNew))) {
+        $card = $this->getSaleCard($idProduct);
+        if (!$card || $card['type'] === self::TYPE_OWN) {
             return;
         }
-        foreach ($this->getModuleProductIds() as $idProduct) {
-            $product = new Product((int) $idProduct);
-            if (!Validate::isLoadedObject($product)) {
-                continue;
-            }
-            $product->addToCategories(array((int) $idNew));
-            if ($idOld && (int) $idOld !== (int) $idNew) {
-                $product->deleteCategory((int) $idOld);
-            }
-            Db::getInstance()->update('product', array('id_category_default' => (int) $idNew), '`id_product` = ' . (int) $idProduct);
-            Db::getInstance()->update('product_shop', array('id_category_default' => (int) $idNew), '`id_product` = ' . (int) $idProduct);
+        $main = $this->getCardMainDesign($idProduct);
+        if ((int) $card['id_image'] && $card['image_design'] === $main && Validate::isLoadedObject(new Image((int) $card['id_image']))) {
+            return;
         }
+        $source = $this->getDesignPath($main);
+        if (!$source) {
+            return;
+        }
+        $wasCover = true;
+        if ((int) $card['id_image']) {
+            $old = new Image((int) $card['id_image']);
+            if (Validate::isLoadedObject($old)) {
+                $wasCover = (bool) $old->cover;
+                $old->delete();
+            }
+        }
+        $hasCover = (bool) Db::getInstance()->getValue('SELECT 1 FROM `' . _DB_PREFIX_ . 'image` WHERE `id_product` = ' . (int) $idProduct . ' AND `cover` = 1');
+        $idImage = $this->addProductImage((int) $idProduct, $source, $wasCover || !$hasCover);
+        Db::getInstance()->update('josratr_product', array('id_image' => (int) $idImage, 'image_design' => pSQL($main)), '`id_product` = ' . (int) $idProduct);
+        self::$saleCardsDirty = true;
     }
 
-    protected function createGiftProduct($name, $amount, $idCategory, $reference, $linkRewrite)
+    protected function createGiftProduct($name, $amount, $idCategory, $reference, $linkRewrite, $idTax)
     {
         $linkRewrite = Tools::str2url($linkRewrite);
         if (!Validate::isLinkRewrite($linkRewrite)) {
@@ -795,7 +990,7 @@ class Josratarjetaregalo extends Module
         $product->out_of_stock = 1;
         $product->customizable = 1;
         $product->text_fields = 1;
-        $product->id_tax_rules_group = (int) Configuration::get('JOSRATR_ID_TAX_RULES_GROUP');
+        $product->id_tax_rules_group = (int) $idTax;
         if (!$product->add()) {
             return 0;
         }
@@ -803,7 +998,6 @@ class Josratarjetaregalo extends Module
         StockAvailable::setProductOutOfStock((int) $product->id, 1);
         StockAvailable::setQuantity((int) $product->id, 0, 100000);
         $this->ensureCustomizationField((int) $product->id);
-        $this->addProductImage((int) $product->id, dirname(__FILE__) . '/views/img/designs/generico.jpg');
 
         return (int) $product->id;
     }
@@ -897,7 +1091,7 @@ class Josratarjetaregalo extends Module
         if (!is_array($tracked)) {
             return;
         }
-        $gift = $onlyModuleProducts ? $this->getModuleProductIds() : $this->getGiftProductIds(false);
+        $gift = $onlyModuleProducts ? $this->getModuleProductIds() : $this->getActiveGiftProductIds();
         $keep = array();
         foreach (array_map('intval', $tracked) as $idProduct) {
             if (in_array($idProduct, $gift, true)) {
@@ -938,28 +1132,35 @@ class Josratarjetaregalo extends Module
         return $cache[$key];
     }
 
-    protected function addProductImage($idProduct, $source)
+    protected function addProductImage($idProduct, $source, $cover = true)
     {
         if (!is_file($source)) {
-            return;
+            return 0;
         }
         try {
+            if ($cover) {
+                Image::deleteCover((int) $idProduct);
+            }
             $image = new Image();
             $image->id_product = (int) $idProduct;
             $image->position = Image::getHighestPosition((int) $idProduct) + 1;
-            $image->cover = 1;
+            $image->cover = $cover ? 1 : null;
             if (!$image->add()) {
-                return;
+                return 0;
             }
             $path = $image->getPathForCreation();
             ImageManager::resize($source, $path . '.jpg');
             foreach (ImageType::getImagesTypes('products') as $type) {
                 ImageManager::resize($source, $path . '-' . stripslashes($type['name']) . '.jpg', (int) $type['width'], (int) $type['height']);
             }
+
+            return (int) $image->id;
         } catch (Exception $e) {
             // Sin imagen el producto funciona igual
         } catch (Throwable $e) {
         }
+
+        return 0;
     }
 
     /* ------------------------------------------------------------------ */
@@ -1071,7 +1272,7 @@ class Josratarjetaregalo extends Module
 
         if ($page === 'product') {
             $idProduct = (int) Tools::getValue('id_product');
-            if ($this->isGiftProduct($idProduct)) {
+            if ($this->isActiveGiftProduct($idProduct)) {
                 $controller->registerStylesheet('josratr-front', 'modules/' . $this->name . '/views/css/front.css', array('media' => 'all', 'priority' => 150));
                 $controller->registerJavascript('josratr-front', 'modules/' . $this->name . '/views/js/front.js', array('position' => 'bottom', 'priority' => 150));
                 Media::addJsDef(array('jtrData' => $this->getFrontData($idProduct)));
@@ -1128,7 +1329,7 @@ class Josratarjetaregalo extends Module
         if ($busy || !Validate::isLoadedObject($cart)) {
             return;
         }
-        $ids = $this->getGiftProductIds();
+        $ids = $this->getActiveGiftProductIds();
         if (!$ids) {
             return;
         }
@@ -1204,7 +1405,7 @@ class Josratarjetaregalo extends Module
         if (!$idProduct) {
             $idProduct = (int) Tools::getValue('id_product');
         }
-        if (!$this->isGiftProduct($idProduct) || isset($done[$where])) {
+        if (!$this->isActiveGiftProduct($idProduct) || isset($done[$where])) {
             return '';
         }
         $done[$where] = true;
@@ -1219,15 +1420,7 @@ class Josratarjetaregalo extends Module
         $currency = $this->context->currency;
         $free = null;
         if ($this->isFreeProduct($idProduct)) {
-            $min = (float) Configuration::get('JOSRATR_FREE_MIN');
-            $max = (float) Configuration::get('JOSRATR_FREE_MAX');
-            $quick = array();
-            foreach (array(20, 25, 30, 50, 75, 100, 150, 200, 300, 500) as $candidate) {
-                if ($candidate >= $min && $candidate <= $max && count($quick) < 5) {
-                    $quick[] = $candidate;
-                }
-            }
-            $free = array('min' => $min, 'max' => $max, 'quick' => $quick);
+            $free = $this->getFreeRange($idProduct);
         }
         $value = $this->getNominalAmount($idProduct);
         if ($value <= 0 && !$free) {
@@ -1235,7 +1428,7 @@ class Josratarjetaregalo extends Module
             $value = (float) Product::getPriceStatic((int) $idProduct, true, null, 2);
         }
         $designs = array();
-        foreach ($this->getDesigns(true) as $design) {
+        foreach ($this->getCardDesigns($idProduct) as $design) {
             $designs[] = array('key' => $design['key'], 'name' => $design['name'], 'url' => $design['url']);
         }
         $locale = isset($this->context->language->locale) && $this->context->language->locale
@@ -1248,7 +1441,7 @@ class Josratarjetaregalo extends Module
             'ajax' => $this->context->link->getModuleLink($this->name, 'comprar', array(), true),
             'token' => Tools::getToken(false),
             'designs' => $designs,
-            'defaultDesign' => $this->getDefaultDesign(),
+            'defaultDesign' => $this->getCardMainDesign($idProduct),
             'free' => $free,
             'value' => round($value, 2),
             'isNominal' => $this->getNominalAmount($idProduct) > 0,
@@ -1265,7 +1458,7 @@ class Josratarjetaregalo extends Module
                 'title' => $this->l('Personaliza tu tarjeta regalo'),
                 'howMuch' => $this->l('¿Cuánto quieres regalar?'),
                 'between' => sprintf($this->l('Entre %s y %s'), JosratrGiftCard::price($free ? $free['min'] : 0), JosratrGiftCard::price($free ? $free['max'] : 0)),
-                'other' => $this->l('Otro importe'),
+                'amountPh' => $this->l('Escribe el importe'),
                 'how' => $this->l('¿Cómo la entregamos?'),
                 'byEmail' => $this->l('Se la enviamos nosotros'),
                 'byEmailSub' => $this->l('Le llega por email a quien la recibe, el día que elijas'),

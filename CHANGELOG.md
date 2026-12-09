@@ -1,5 +1,15 @@
 # Cambios
 
+## 1.5.0 — 2026-12-09
+
+- Nueva pestaña «Tarjetas en venta»: un listado que empieza vacío y donde creas las tarjetas una a una con «Nueva tarjeta». Cada una puede ser de importe fijo, de importe a elegir por el cliente (con su mínimo y máximo) o un producto tuyo.
+- Cada tarjeta tiene su propio IVA y su propia categoría.
+- En cada tarjeta eliges qué diseños puede escoger el cliente (todos o solo los que marques) y cuál es el principal. El principal sale elegido en la ficha y es la imagen del producto en la tienda.
+- Desde el listado se edita cada tarjeta, se activa o desactiva con un clic y se quita un producto tuyo (vuelve a venderse como un producto normal).
+- La tarjeta de importe a elegir ya no muestra importes rápidos: el cliente solo escribe el importe.
+- De Ajustes salen los importes, la categoría, el importe libre, los otros productos y el IVA general, porque ahora van en cada tarjeta.
+- Al actualizar, las tarjetas que ya tenías pasan solas al listado tal como estaban, y a las que no tenían imagen se les pone la de su diseño.
+
 ## 1.4.0 — 2026-12-09
 
 - Al instalar ya no se crea ninguna tarjeta ni ninguna categoría. Las tarjetas se crean cuando escribes los importes en los ajustes y guardas, y puedes añadir más cuando quieras sin tocar las que ya tienes. También puedes usar solo tus propios productos.

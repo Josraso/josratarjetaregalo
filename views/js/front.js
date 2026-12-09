@@ -45,8 +45,8 @@
   var html = '';
   if (D.free) {
     html += '<div class="jtr-step"><div class="jtr-label"><b>' + num() + esc(T.howMuch) + '</b><span class="jtr-hint">' + esc(T.between) + '</span></div>' +
-      '<div class="jtr-amounts"><div class="jtr-chips" data-r="quick"></div>' +
-      '<label class="jtr-amount"><input type="number" inputmode="decimal" min="' + D.free.min + '" max="' + D.free.max + '" step="1" data-r="amount" placeholder="' + esc(T.other) + '"><span>' + esc(D.currencySign) + '</span></label></div></div>';
+      '<div class="jtr-amounts">' +
+      '<label class="jtr-amount"><input type="number" inputmode="decimal" min="' + D.free.min + '" max="' + D.free.max + '" step="1" data-r="amount" placeholder="' + esc(T.amountPh) + '"><span>' + esc(D.currencySign) + '</span></label></div></div>';
   }
   html +=
     '<div class="jtr-step"><div class="jtr-label"><b>' + num() + esc(T.how) + '</b></div>' +
@@ -120,13 +120,6 @@
 
   /* ---------------- Pintar ---------------- */
 
-  function renderQuick() {
-    if (!D.free) { return; }
-    R('quick').innerHTML = D.free.quick.map(function (n) {
-      return '<button type="button" class="jtr-chip" data-amount="' + n + '" aria-pressed="' + (n === state.amount) + '">' + esc(eur(n)) + '</button>';
-    }).join('');
-  }
-
   function renderModes() {
     $$('[data-mode]', root).forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-mode') === state.mode)); });
     $$('[data-only="recipient"]', root).forEach(function (el) { el.hidden = state.mode !== 'recipient'; });
@@ -178,7 +171,7 @@
   }
 
   function renderAll() {
-    renderQuick(); renderModes(); renderDesigns(); renderCount(); renderSummary();
+    renderModes(); renderDesigns(); renderCount(); renderSummary();
   }
 
   function say(text, ok) {
@@ -267,8 +260,6 @@
       if (state.when === 'date' && R('date')) { R('date').focus(); }
     } else if (t.hasAttribute('data-design')) {
       state.design = t.getAttribute('data-design'); renderDesigns(); renderSummary();
-    } else if (t.hasAttribute('data-amount')) {
-      state.amount = +t.getAttribute('data-amount'); if (R('amount')) { R('amount').value = ''; } renderQuick(); renderSummary();
     } else if (t.getAttribute('data-r') === 'minus') {
       state.qty = Math.max(1, state.qty - 1); renderSummary();
     } else if (t.getAttribute('data-r') === 'plus') {
@@ -282,7 +273,7 @@
     var r = e.target.getAttribute('data-r');
     e.target.classList.remove('is-bad');
     if (r === 'amount') {
-      state.amount = parseFloat(String(e.target.value).replace(',', '.')) || 0; renderQuick();
+      state.amount = parseFloat(String(e.target.value).replace(',', '.')) || 0;
     } else if (r === 'date') {
       state.date = e.target.value;
     } else if (r === 'msg') {

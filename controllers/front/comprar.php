@@ -44,7 +44,7 @@ class JosratarjetaregaloComprarModuleFrontController extends ModuleFrontControll
 
         // No se llama id_product: PrestaShop trata ese parámetro en las URL de módulos
         $idProduct = (int) Tools::getValue('jtr_product');
-        if (!$module->isGiftProduct($idProduct)) {
+        if (!$module->isActiveGiftProduct($idProduct)) {
             return $this->fail($module->l('Este producto no es una tarjeta regalo.', 'comprar'));
         }
         $product = new Product($idProduct, true, (int) $this->context->language->id);
@@ -87,10 +87,10 @@ class JosratarjetaregaloComprarModuleFrontController extends ModuleFrontControll
         } else {
             $recipientEmail = '';
         }
-        $designs = $module->getDesigns(true);
+        $designs = $module->getCardDesigns($idProduct);
         $design = (string) Tools::getValue('design');
         if (!isset($designs[$design])) {
-            $design = $module->getDefaultDesign();
+            $design = $module->getCardMainDesign($idProduct);
         }
         $sendDate = '';
         if ($mode === JosratrGiftCard::MODE_RECIPIENT && Configuration::get('JOSRATR_ALLOW_SCHEDULE')) {
@@ -113,8 +113,9 @@ class JosratarjetaregaloComprarModuleFrontController extends ModuleFrontControll
         $priceExcl = 0.0;
         if ($module->isFreeProduct($idProduct)) {
             $amount = round((float) str_replace(',', '.', Tools::getValue('amount')), 2);
-            $min = (float) Configuration::get('JOSRATR_FREE_MIN');
-            $max = (float) Configuration::get('JOSRATR_FREE_MAX');
+            $range = $module->getFreeRange($idProduct);
+            $min = $range['min'];
+            $max = $range['max'];
             if ($amount < $min || $amount > $max) {
                 return $this->fail(sprintf(
                     $module->l('El importe tiene que estar entre %s y %s.', 'comprar'),

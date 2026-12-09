@@ -1,6 +1,7 @@
 <?php
 /**
- * Configuración del módulo: listado de tarjetas, ficha, alta manual, ajustes, diseños y ayuda.
+ * Configuración del módulo: tarjetas en venta, tarjetas vendidas, ficha, alta manual, ajustes,
+ * diseños y ayuda.
  *
  * @author josra
  */
@@ -25,7 +26,7 @@ class JosratrAdmin
         $this->module = $module;
         $this->context = Context::getContext();
         $tab = (string) Tools::getValue('jtab', 'cards');
-        $this->tab = in_array($tab, array('cards', 'card', 'create', 'settings', 'designs', 'help'), true) ? $tab : 'cards';
+        $this->tab = in_array($tab, array('cards', 'card', 'create', 'sale', 'sale_edit', 'settings', 'designs', 'help'), true) ? $tab : 'cards';
     }
 
     protected function l($string)
@@ -51,6 +52,10 @@ class JosratrAdmin
 
         if (Tools::isSubmit('submitJosratrSettings')) {
             $html .= $this->saveSettings();
+        } elseif (Tools::isSubmit('submitJosratrSale')) {
+            $html .= $this->saveSale();
+        } elseif (Tools::getValue('josratr_sale_action')) {
+            $html .= $this->saleAction();
         } elseif (Tools::isSubmit('submitJosratrCreate')) {
             $html .= $this->createManual();
         } elseif (Tools::isSubmit('submitJosratrDesignUpload')) {
@@ -73,24 +78,6 @@ class JosratrAdmin
     protected function saveSettings()
     {
         $errors = array();
-        $amounts = array();
-        foreach (preg_split('/[\s,;]+/', (string) Tools::getValue('JOSRATR_AMOUNTS')) as $value) {
-            if (trim($value) === '') {
-                continue;
-            }
-            $number = (float) str_replace(',', '.', $value);
-            if ($number <= 0) {
-                $errors[] = sprintf($this->l('El importe "%s" no es válido: escribe números mayores que cero separados por comas.'), $value);
-                continue;
-            }
-            $amounts[] = rtrim(rtrim(number_format($number, 2, '.', ''), '0'), '.');
-        }
-        $freeEnabled = (int) Tools::getValue('JOSRATR_FREE_ENABLED');
-        $freeMin = (float) str_replace(',', '.', Tools::getValue('JOSRATR_FREE_MIN'));
-        $freeMax = (float) str_replace(',', '.', Tools::getValue('JOSRATR_FREE_MAX'));
-        if ($freeEnabled && ($freeMin <= 0 || $freeMax < $freeMin)) {
-            $errors[] = $this->l('El importe libre necesita un mínimo mayor que cero y un máximo igual o mayor que el mínimo.');
-        }
         $months = (int) Tools::getValue('JOSRATR_EXPIRY_MONTHS');
         if ($months < 1 || $months > 120) {
             $errors[] = $this->l('La caducidad tiene que estar entre 1 y 120 meses.');
@@ -102,25 +89,6 @@ class JosratrAdmin
         $accent = trim((string) Tools::getValue('JOSRATR_ACCENT'));
         if (!preg_match('/^#[0-9a-fA-F]{6}$/', $accent)) {
             $errors[] = $this->l('El color de la ficha tiene que ser un color en formato #rrggbb, por ejemplo #8e1b22.');
-        }
-        $idCategory = (int) Tools::getValue('JOSRATR_ID_CATEGORY');
-        if ($idCategory && !Validate::isLoadedObject(new Category($idCategory))) {
-            $errors[] = $this->l('La categoría elegida no existe.');
-        }
-        $idTax = (int) Tools::getValue('JOSRATR_ID_TAX_RULES_GROUP');
-        if ($idTax && !Validate::isLoadedObject(new TaxRulesGroup($idTax))) {
-            $errors[] = $this->l('El grupo de impuestos elegido no existe.');
-        }
-        $extra = array();
-        foreach (preg_split('/[\s,;]+/', (string) Tools::getValue('JOSRATR_EXTRA_PRODUCTS')) as $id) {
-            if (trim($id) === '') {
-                continue;
-            }
-            if (!Validate::isLoadedObject(new Product((int) $id))) {
-                $errors[] = sprintf($this->l('El producto con ID %s no existe.'), $id);
-                continue;
-            }
-            $extra[] = (int) $id;
         }
         $paid = $this->postedStates('JOSRATR_PAID_STATES');
         if (!$paid) {
@@ -136,16 +104,6 @@ class JosratrAdmin
         }
 
         $oldCumulable = (int) Configuration::get('JOSRATR_CUMULABLE');
-        Configuration::updateValue('JOSRATR_AMOUNTS', implode(',', $amounts));
-        $oldCategory = (int) Configuration::get('JOSRATR_ID_CATEGORY');
-        if ($idCategory && $idCategory !== $oldCategory) {
-            Configuration::updateValue('JOSRATR_ID_CATEGORY', $idCategory);
-            $this->module->moveModuleProducts($oldCategory, $idCategory);
-        }
-        Configuration::updateValue('JOSRATR_FREE_ENABLED', $freeEnabled);
-        Configuration::updateValue('JOSRATR_FREE_MIN', $freeMin);
-        Configuration::updateValue('JOSRATR_FREE_MAX', $freeMax);
-        Configuration::updateValue('JOSRATR_ID_TAX_RULES_GROUP', $idTax);
         Configuration::updateValue('JOSRATR_EXPIRY_MONTHS', $months);
         Configuration::updateValue('JOSRATR_CUMULABLE', (int) Tools::getValue('JOSRATR_CUMULABLE'));
         Configuration::updateValue('JOSRATR_SHIPPING_INCLUDED', (int) Tools::getValue('JOSRATR_SHIPPING_INCLUDED'));
@@ -153,7 +111,6 @@ class JosratrAdmin
         Configuration::updateValue('JOSRATR_MSG_MAXLEN', $maxlen);
         Configuration::updateValue('JOSRATR_ACCENT', $accent);
         Configuration::updateValue('JOSRATR_ALLOW_SCHEDULE', (int) Tools::getValue('JOSRATR_ALLOW_SCHEDULE'));
-        Configuration::updateValue('JOSRATR_EXTRA_PRODUCTS', implode(',', array_unique($extra)));
         Configuration::updateValue('JOSRATR_PAID_STATES', json_encode($paid));
         Configuration::updateValue('JOSRATR_CANCEL_STATES', json_encode($cancel));
 
@@ -165,14 +122,126 @@ class JosratrAdmin
             );
         }
 
+        // Descuentos de grupo / reglas de catálogo: se aplica el ajuste a las tarjetas en venta
         $sync = $this->module->syncProducts();
         if ($sync !== true) {
             return $this->module->displayError($sync);
         }
 
-        $this->redirect(array('jtab' => 'settings'), $this->l('Ajustes guardados. Los productos de tarjeta regalo están al día.'));
+        $this->redirect(array('jtab' => 'settings'), $this->l('Ajustes guardados.'));
 
         return '';
+    }
+
+    /** Guarda la ficha de una tarjeta en venta (nueva o editada) */
+    protected function saveSale()
+    {
+        $idProduct = (int) Tools::getValue('id_product');
+        $existing = $idProduct ? $this->module->getSaleCard($idProduct) : null;
+        if ($idProduct && !$existing) {
+            return $this->module->displayError($this->l('Esa tarjeta ya no está en el listado: vuelve al listado y créala de nuevo.'));
+        }
+        $type = $existing ? $existing['type'] : (string) Tools::getValue('type');
+        if (!in_array($type, array(Josratarjetaregalo::TYPE_FIXED, Josratarjetaregalo::TYPE_FREE, Josratarjetaregalo::TYPE_OWN), true)) {
+            return $this->module->displayError($this->l('Elige el tipo de tarjeta: importe fijo, importe a elegir o un producto tuyo.'));
+        }
+        $errors = array();
+        $amount = $this->number(Tools::getValue('amount'));
+        $min = $this->number(Tools::getValue('amount_min'));
+        $max = $this->number(Tools::getValue('amount_max'));
+        $idCategory = (int) Tools::getValue('id_category');
+        $idTax = (int) Tools::getValue('id_tax_rules_group');
+
+        if ($type === Josratarjetaregalo::TYPE_FIXED && $amount <= 0) {
+            $errors[] = $this->l('Escribe el importe de la tarjeta (un número mayor que cero, por ejemplo 50).');
+        }
+        if ($type === Josratarjetaregalo::TYPE_FREE && ($min <= 0 || $max < $min)) {
+            $errors[] = $this->l('El importe a elegir necesita un mínimo mayor que cero y un máximo igual o mayor que el mínimo.');
+        }
+        if ($type === Josratarjetaregalo::TYPE_OWN && !$existing) {
+            $idProduct = (int) Tools::getValue('own_id_product');
+            if (!$idProduct || !Validate::isLoadedObject(new Product($idProduct))) {
+                $errors[] = sprintf($this->l('No hay ningún producto con el ID "%s".'), Tools::getValue('own_id_product'));
+            } elseif ($this->module->getSaleCard($idProduct)) {
+                $errors[] = sprintf($this->l('El producto con ID %d ya está en el listado de tarjetas.'), $idProduct);
+            }
+        }
+        if ($type !== Josratarjetaregalo::TYPE_OWN) {
+            if (!$idCategory || !Validate::isLoadedObject(new Category($idCategory))) {
+                $errors[] = $this->l('Elige la categoría donde va la tarjeta.');
+            }
+            if ($idTax && !Validate::isLoadedObject(new TaxRulesGroup($idTax))) {
+                $errors[] = $this->l('El IVA elegido ya no existe: elige otro.');
+            }
+            $name = trim((string) Tools::getValue('name'));
+            if ($name !== '' && !Validate::isCatalogName($name)) {
+                $errors[] = $this->l('El nombre lleva caracteres que PrestaShop no admite en un producto (< > ; = # { }).');
+            }
+        }
+        $designs = array();
+        if (Tools::getValue('designs_mode') === 'some') {
+            $designs = array_values(array_intersect((array) Tools::getValue('designs', array()), array_keys($this->module->getDesigns())));
+            if (!$designs) {
+                $errors[] = $this->l('Has marcado «Solo los que marque» pero no has marcado ningún diseño.');
+            }
+        }
+        if ($errors) {
+            return $this->module->displayError(implode('<br>', array_map('Tools::safeOutput', $errors)));
+        }
+
+        $result = $this->module->saveSaleCard(array(
+            'id_product' => $idProduct,
+            'type' => $type,
+            'amount' => $amount,
+            'amount_min' => $min,
+            'amount_max' => $max,
+            'name' => (string) Tools::getValue('name'),
+            'id_tax_rules_group' => $idTax,
+            'id_category' => $idCategory,
+            'designs' => $designs,
+            'design_main' => (string) Tools::getValue('design_main'),
+            'active' => (int) Tools::getValue('active'),
+        ));
+        if (!is_int($result)) {
+            return $this->module->displayError(Tools::safeOutput($result));
+        }
+        if ($type !== Josratarjetaregalo::TYPE_OWN) {
+            // El último IVA usado sale propuesto en la siguiente tarjeta
+            Configuration::updateValue('JOSRATR_ID_TAX_RULES_GROUP', $idTax);
+        }
+
+        $this->redirect(array('jtab' => 'sale'), $existing ? $this->l('Tarjeta guardada.') : $this->l('Tarjeta creada y puesta en venta.'));
+
+        return '';
+    }
+
+    protected function saleAction()
+    {
+        $idProduct = (int) Tools::getValue('id_product');
+        $card = $this->module->getSaleCard($idProduct);
+        if (!$card) {
+            return $this->module->displayError($this->l('Esa tarjeta ya no está en el listado.'));
+        }
+        switch ((string) Tools::getValue('josratr_sale_action')) {
+            case 'toggle':
+                $this->module->setSaleCardActive($idProduct, !(int) $card['active']);
+                $this->redirect(array('jtab' => 'sale'), (int) $card['active'] ? $this->l('Tarjeta desactivada.') : $this->l('Tarjeta activada.'));
+                break;
+            case 'remove':
+                if ($card['type'] !== Josratarjetaregalo::TYPE_OWN) {
+                    return $this->module->displayError($this->l('Las tarjetas creadas por el módulo no se quitan del listado: desactívala y su producto deja de venderse.'));
+                }
+                $this->module->removeOwnSaleCard($idProduct);
+                $this->redirect(array('jtab' => 'sale'), $this->l('Producto quitado del listado: ahora se vende como un producto normal.'));
+                break;
+        }
+
+        return '';
+    }
+
+    protected function number($value)
+    {
+        return round((float) str_replace(',', '.', trim((string) $value)), 2);
     }
 
     protected function postedStates($key)
@@ -398,6 +467,10 @@ class JosratrAdmin
                 @unlink($designs[$key]['path']);
                 break;
         }
+        // La imagen de las tarjetas sigue a su diseño principal (si se ha desactivado o borrado, pasa a otro)
+        foreach ($this->module->getModuleProductIds() as $idProduct) {
+            $this->module->syncProductImage($idProduct);
+        }
         $this->redirect(array('jtab' => 'designs'), $this->l('Diseños actualizados.'));
 
         return '';
@@ -410,8 +483,9 @@ class JosratrAdmin
     public function render()
     {
         $tabs = array(
-            'cards' => $this->l('Tarjetas'),
-            'create' => $this->l('Crear tarjeta'),
+            'cards' => $this->l('Tarjetas vendidas'),
+            'sale' => $this->l('Tarjetas en venta'),
+            'create' => $this->l('Crear tarjeta a mano'),
             'settings' => $this->l('Ajustes'),
             'designs' => $this->l('Diseños'),
             'help' => $this->l('Ayuda'),
@@ -422,13 +496,17 @@ class JosratrAdmin
                 'key' => $key,
                 'label' => $label,
                 'url' => $this->url(array('jtab' => $key)),
-                'active' => $this->tab === $key || ($this->tab === 'card' && $key === 'cards'),
+                'active' => $this->tab === $key || ($this->tab === 'card' && $key === 'cards') || ($this->tab === 'sale_edit' && $key === 'sale'),
             );
         }
         $this->context->smarty->assign(array('josratr_tabs' => $links));
         $html = $this->module->display($this->module->getLocalPath() . $this->module->name . '.php', 'views/templates/admin/tabs.tpl');
 
         switch ($this->tab) {
+            case 'sale':
+                return $html . $this->renderSaleList();
+            case 'sale_edit':
+                return $html . $this->renderSaleForm();
             case 'card':
                 return $html . $this->renderCard();
             case 'create':
@@ -616,70 +694,192 @@ class JosratrAdmin
         return $helper;
     }
 
-    protected function renderSettings()
+    protected function taxOptions()
     {
         $taxes = array(array('id' => 0, 'name' => $this->l('Sin IVA (0 %)')));
         foreach (TaxRulesGroup::getTaxRulesGroups(true) as $group) {
-            $rate = $this->module->getTaxRate((int) $group['id_tax_rules_group']);
-            $taxes[] = array('id' => (int) $group['id_tax_rules_group'], 'name' => $group['name'] . ' (' . rtrim(rtrim(number_format($rate, 2, ',', ''), '0'), ',') . ' %)');
+            $taxes[] = array('id' => (int) $group['id_tax_rules_group'], 'name' => $group['name'] . ' (' . $this->rateText($this->module->getTaxRate((int) $group['id_tax_rules_group'])) . ')');
         }
-        $states = OrderState::getOrderStates((int) $this->context->language->id);
 
-        $products = array();
-        foreach ($this->module->getProductMap() as $key => $idProduct) {
-            // Los importes quitados siguen guardados (desactivados) por si se vuelven a poner
-            if (!in_array((string) $key, array_map('strval', $this->module->getAmounts()), true)) {
-                continue;
+        return $taxes;
+    }
+
+    protected function rateText($rate)
+    {
+        return rtrim(rtrim(number_format((float) $rate, 2, ',', ''), '0'), ',') . ' %';
+    }
+
+    protected function saleTypes()
+    {
+        return array(
+            Josratarjetaregalo::TYPE_FIXED => $this->l('Importe fijo'),
+            Josratarjetaregalo::TYPE_FREE => $this->l('Importe a elegir por el cliente'),
+            Josratarjetaregalo::TYPE_OWN => $this->l('Un producto mío'),
+        );
+    }
+
+    protected function renderSaleList()
+    {
+        $idLang = (int) $this->context->language->id;
+        $types = $this->saleTypes();
+        $designs = $this->module->getDesigns();
+        $rows = array();
+        foreach ($this->module->getSaleCards() as $idProduct => $card) {
+            $product = new Product((int) $idProduct, false, $idLang);
+            $exists = Validate::isLoadedObject($product);
+            if ($card['type'] === Josratarjetaregalo::TYPE_FIXED) {
+                $amountTxt = JosratrGiftCard::price((float) $card['amount']);
+            } elseif ($card['type'] === Josratarjetaregalo::TYPE_FREE) {
+                $amountTxt = JosratrGiftCard::price((float) $card['amount_min']) . ' – ' . JosratrGiftCard::price((float) $card['amount_max']);
+            } else {
+                $amountTxt = $this->l('Precio del producto');
             }
-            $products[] = '<a href="' . Tools::safeOutput($this->productUrl((int) $idProduct)) . '" target="_blank">' . Tools::safeOutput(JosratrGiftCard::price((float) $key)) . ' (ID ' . (int) $idProduct . ')</a>';
+            $taxTxt = '';
+            $categoryTxt = '';
+            if ($exists) {
+                $taxTxt = (int) $product->id_tax_rules_group
+                    ? $this->rateText($this->module->getTaxRate((int) $product->id_tax_rules_group))
+                    : $this->l('Sin IVA');
+                $category = new Category((int) $product->id_category_default, $idLang);
+                $categoryTxt = Validate::isLoadedObject($category) ? $category->name : '';
+            }
+            if ($card['designs_list']) {
+                $names = array();
+                foreach ($card['designs_list'] as $key) {
+                    if (isset($designs[$key])) {
+                        $names[] = $designs[$key]['name'];
+                    }
+                }
+                $designsTxt = implode(', ', $names);
+            } else {
+                $designsTxt = $this->l('Todos');
+            }
+            $main = $this->module->getCardMainDesign((int) $idProduct);
+            $rows[] = array(
+                'id_product' => (int) $idProduct,
+                'name' => $exists ? $product->name : sprintf($this->l('Producto %d (ya no existe)'), $idProduct),
+                'image_url' => isset($designs[$main]) ? $designs[$main]['url'] : '',
+                'product_url' => $exists ? $this->productUrl((int) $idProduct) : '',
+                'front_url' => $exists && (int) $card['active'] ? $this->context->link->getProductLink($product) : '',
+                'type_txt' => isset($types[$card['type']]) ? $types[$card['type']] : $card['type'],
+                'amount_txt' => $amountTxt,
+                'tax_txt' => $taxTxt,
+                'category_txt' => $categoryTxt,
+                'designs_txt' => $designsTxt,
+                'active' => (int) $card['active'],
+                'toggle_url' => $this->url(array('jtab' => 'sale', 'josratr_sale_action' => 'toggle', 'id_product' => (int) $idProduct)),
+                'edit_url' => $this->url(array('jtab' => 'sale_edit', 'id_product' => (int) $idProduct)),
+                'remove_url' => $card['type'] === Josratarjetaregalo::TYPE_OWN
+                    ? $this->url(array('jtab' => 'sale', 'josratr_sale_action' => 'remove', 'id_product' => (int) $idProduct))
+                    : '',
+            );
         }
-        foreach ($this->module->getExtraProductIds() as $idProduct) {
-            $name = Product::getProductName((int) $idProduct, null, (int) $this->context->language->id);
-            $products[] = '<a href="' . Tools::safeOutput($this->productUrl((int) $idProduct)) . '" target="_blank">' . Tools::safeOutput($name) . ' (ID ' . (int) $idProduct . ')</a>';
+        $this->context->smarty->assign(array(
+            'josratr_sale' => $rows,
+            'josratr_new_url' => $this->url(array('jtab' => 'sale_edit')),
+        ));
+
+        return $this->tpl('sale_list.tpl');
+    }
+
+    protected function renderSaleForm()
+    {
+        $idLang = (int) $this->context->language->id;
+        $idProduct = (int) Tools::getValue('id_product');
+        $card = $idProduct ? $this->module->getSaleCard($idProduct) : null;
+        if ($idProduct && !$card) {
+            return $this->module->displayError($this->l('Esa tarjeta ya no está en el listado.')) . $this->renderSaleList();
         }
-        if ($this->module->getFreeProductId()) {
-            $products[] = '<a href="' . Tools::safeOutput($this->productUrl($this->module->getFreeProductId())) . '" target="_blank">' . $this->l('importe libre') . ' (ID ' . (int) $this->module->getFreeProductId() . ')</a>';
+        $types = $this->saleTypes();
+        $posted = Tools::isSubmit('submitJosratrSale');
+        $f = array(
+            'id_product' => $card ? (int) $idProduct : 0,
+            'type' => Josratarjetaregalo::TYPE_FIXED,
+            'amount' => '',
+            'amount_min' => '10',
+            'amount_max' => '500',
+            'own_id_product' => '',
+            'name' => '',
+            'id_tax_rules_group' => (int) Configuration::get('JOSRATR_ID_TAX_RULES_GROUP'),
+            'id_category' => (int) Configuration::get('PS_HOME_CATEGORY'),
+            'designs' => array(),
+            'design_main' => $this->module->getDefaultDesign(),
+            'active' => 1,
+        );
+        if ($card) {
+            $product = new Product((int) $idProduct, false, $idLang);
+            $f['type'] = $card['type'];
+            $f['amount'] = $card['type'] === Josratarjetaregalo::TYPE_FIXED ? $this->numberText($card['amount']) : '';
+            $f['amount_min'] = $this->numberText($card['amount_min']);
+            $f['amount_max'] = $this->numberText($card['amount_max']);
+            $f['designs'] = $card['designs_list'];
+            $f['design_main'] = $this->module->getCardMainDesign((int) $idProduct);
+            $f['active'] = (int) $card['active'];
+            if (Validate::isLoadedObject($product)) {
+                $f['name'] = $product->name;
+                $f['id_tax_rules_group'] = (int) $product->id_tax_rules_group;
+                $f['id_category'] = (int) $product->id_category_default;
+            }
         }
+        if ($posted) {
+            foreach (array('amount', 'amount_min', 'amount_max', 'own_id_product', 'name') as $key) {
+                $f[$key] = (string) Tools::getValue($key);
+            }
+            if (!$card) {
+                $f['type'] = (string) Tools::getValue('type', $f['type']);
+            }
+            $f['id_tax_rules_group'] = (int) Tools::getValue('id_tax_rules_group');
+            $f['id_category'] = (int) Tools::getValue('id_category') ?: $f['id_category'];
+            $f['designs'] = Tools::getValue('designs_mode') === 'some' ? (array) Tools::getValue('designs', array()) : array();
+            $f['design_main'] = (string) Tools::getValue('design_main');
+            $f['active'] = (int) Tools::getValue('active');
+        }
+        $f['type_txt'] = isset($types[$f['type']]) ? $types[$f['type']] : '';
+
+        $tree = new HelperTreeCategories('josratr-sale-category');
+        $tree->setUseCheckBox(false)
+            ->setInputName('id_category')
+            ->setSelectedCategories(array((int) $f['id_category']))
+            ->setUseSearch(true);
+
+        $designs = array();
+        foreach ($this->module->getDesigns() as $key => $design) {
+            $designs[] = array('key' => $key, 'name' => $design['name'], 'url' => $design['url'], 'active' => !empty($design['active']));
+        }
+
+        $this->context->smarty->assign(array(
+            'f' => $f,
+            'josratr_types' => $types,
+            'josratr_taxes' => $this->taxOptions(),
+            'josratr_tree' => $tree->render(),
+            'josratr_designs' => $designs,
+            'josratr_sign' => $this->context->currency->sign,
+            'josratr_form_url' => $this->url(array('jtab' => 'sale_edit') + ($card ? array('id_product' => (int) $idProduct) : array())),
+            'josratr_back_url' => $this->url(array('jtab' => 'sale')),
+            'josratr_form_title' => $card ? sprintf($this->l('Tarjeta: %s'), $f['name'] !== '' ? $f['name'] : 'ID ' . (int) $idProduct) : '',
+        ));
+
+        return $this->tpl('sale_form.tpl');
+    }
+
+    protected function numberText($value)
+    {
+        return (float) $value > 0 ? rtrim(rtrim(number_format((float) $value, 2, ',', ''), '0'), ',') : '';
+    }
+
+    protected function renderSettings()
+    {
+        $states = OrderState::getOrderStates((int) $this->context->language->id);
 
         $fields = array(
             array('form' => array(
-                'legend' => array('title' => $this->l('Importes'), 'icon' => 'icon-eur'),
+                'legend' => array('title' => $this->l('Precio de las tarjetas'), 'icon' => 'icon-eur'),
+                'description' => $this->l('Las tarjetas que vendes (importes, IVA, categoría y diseños) se crean y se cambian en la pestaña «Tarjetas en venta».'),
                 'input' => array(
-                    array(
-                        'type' => 'text', 'name' => 'JOSRATR_AMOUNTS', 'label' => $this->l('Importes fijos'),
-                        'desc' => $this->l('Separados por comas, por ejemplo 50,100,150. Al guardar, el módulo crea un producto por cada importe nuevo, en la categoría de abajo; los que ya existen no se tocan, así que puedes añadir más cuando quieras. Si quitas uno, su producto se desactiva (no se borra). Déjalo vacío si solo usas tus propios productos.')
-                            . '<br>' . ($products ? $this->l('Tarjetas en venta:') . ' ' . implode(', ', $products) : $this->l('Todavía no hay ninguna tarjeta en venta.')),
-                    ),
-                    array(
-                        'type' => 'categories', 'name' => 'JOSRATR_ID_CATEGORY', 'label' => $this->l('Categoría de las tarjetas'),
-                        'desc' => $this->l('Donde van las tarjetas que crea el módulo (importes fijos e importe libre). Si no eliges ninguna, al crear la primera se crea la categoría "Tarjetas regalo". Si la cambias, las tarjetas creadas por el módulo se pasan a la nueva. Tus propios productos no se tocan.'),
-                        'tree' => array(
-                            'id' => 'josratr-category-tree',
-                            'selected_categories' => (int) Configuration::get('JOSRATR_ID_CATEGORY') ? array((int) Configuration::get('JOSRATR_ID_CATEGORY')) : array(),
-                            'use_checkbox' => false,
-                            'use_search' => true,
-                        ),
-                    ),
-                    array(
-                        'type' => 'switch', 'name' => 'JOSRATR_FREE_ENABLED', 'label' => $this->l('Importe libre'), 'is_bool' => true,
-                        'desc' => $this->l('Añade un producto "Tarjeta regalo (importe a elegir)" en el que el cliente escribe el importe.'),
-                        'values' => $this->switchValues('free'),
-                    ),
-                    array('type' => 'text', 'name' => 'JOSRATR_FREE_MIN', 'label' => $this->l('Importe libre: mínimo'), 'suffix' => $this->context->currency->sign, 'class' => 'fixed-width-sm'),
-                    array('type' => 'text', 'name' => 'JOSRATR_FREE_MAX', 'label' => $this->l('Importe libre: máximo'), 'suffix' => $this->context->currency->sign, 'class' => 'fixed-width-sm'),
-                    array(
-                        'type' => 'text', 'name' => 'JOSRATR_EXTRA_PRODUCTS', 'label' => $this->l('Otros productos que son tarjeta regalo'),
-                        'desc' => $this->l('IDs separados por comas. Por si prefieres montar tú un producto con combinaciones (una por importe): el importe de la tarjeta será lo que se pague por cada unidad.'),
-                    ),
                     array(
                         'type' => 'switch', 'name' => 'JOSRATR_ALLOW_DISCOUNTS', 'label' => $this->l('Aplicar descuentos a las tarjetas'), 'is_bool' => true,
                         'desc' => $this->l('Descuentos de grupo (profesionales…), reglas de catálogo y precios específicos. Si está en No, una tarjeta de 50 € cuesta 50 € a todos los clientes. Los cupones del carrito no dependen de esto.'),
                         'values' => $this->switchValues('discounts'),
-                    ),
-                    array(
-                        'type' => 'select', 'name' => 'JOSRATR_ID_TAX_RULES_GROUP', 'label' => $this->l('IVA de las tarjetas'),
-                        'desc' => $this->l('Se aplica a los productos de tarjeta regalo. El precio final sigue siendo el importe: lo que cambia es cuánto es base y cuánto IVA. Consulta con tu asesor qué IVA corresponde.'),
-                        'options' => array('query' => $taxes, 'id' => 'id', 'name' => 'name'),
                     ),
                 ),
                 'submit' => array('title' => $this->l('Guardar'), 'name' => 'submitJosratrSettings'),
@@ -744,7 +944,7 @@ class JosratrAdmin
 
         $helper = $this->helperForm('submitJosratrSettings', 'settings');
         $values = array();
-        foreach (array('JOSRATR_AMOUNTS', 'JOSRATR_FREE_ENABLED', 'JOSRATR_FREE_MIN', 'JOSRATR_FREE_MAX', 'JOSRATR_EXTRA_PRODUCTS', 'JOSRATR_ID_TAX_RULES_GROUP', 'JOSRATR_EXPIRY_MONTHS', 'JOSRATR_CUMULABLE', 'JOSRATR_ALLOW_DISCOUNTS', 'JOSRATR_MSG_MAXLEN', 'JOSRATR_ALLOW_SCHEDULE', 'JOSRATR_ACCENT', 'JOSRATR_SHIPPING_INCLUDED') as $key) {
+        foreach (array('JOSRATR_EXPIRY_MONTHS', 'JOSRATR_CUMULABLE', 'JOSRATR_ALLOW_DISCOUNTS', 'JOSRATR_MSG_MAXLEN', 'JOSRATR_ALLOW_SCHEDULE', 'JOSRATR_ACCENT', 'JOSRATR_SHIPPING_INCLUDED') as $key) {
             $values[$key] = Tools::getValue($key, Configuration::get($key));
         }
         $values['josratr_cron'] = '';

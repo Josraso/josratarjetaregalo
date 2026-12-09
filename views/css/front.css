@@ -50,7 +50,7 @@
 
 .jtr-amounts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .jtr-amount { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 600; }
-.jtr-amount input { width: 110px; }
+.jtr-amount input { width: 230px; max-width: 100%; font-size: 18px !important; }
 
 .jtr-designs { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
 .jtr-design { display: flex; flex-direction: column; padding: 0; border: 1.5px solid var(--jtr-line); border-radius: var(--jtr-r); background: #fff; overflow: hidden; text-align: center; }

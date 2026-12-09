@@ -534,6 +534,10 @@ class JosratrGiftCard
             }
             $idCustomization = isset($detail['id_customization']) ? (int) $detail['id_customization'] : 0;
             $custom = $idCustomization ? self::getCustomizationData($idCustomization) : array();
+            // Un producto propio que ya no está como tarjeta se vende normal: sin datos de tarjeta, no genera vale
+            if (!$custom && !$module->isActiveGiftProduct((int) $detail['product_id'])) {
+                continue;
+            }
             $qty = max(0, (int) $detail['product_quantity'] - (int) $detail['product_quantity_refunded'] - (int) $detail['product_quantity_return']);
             // Importe de la tarjeta: el nominal del producto, el elegido en el importe libre o, en
             // productos propios marcados como tarjeta, lo pagado por unidad
